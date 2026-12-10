@@ -1,0 +1,190 @@
+name: distributed-systems-lab
+x-env: &env
+  AWS_ENDPOINT_URL: http://localstack:4566
+  AWS_EC2_METADATA_DISABLED: "true"
+  AWS_DEFAULT_REGION: us-east-1
+  AWS_PUBLIC_PORT: ${AWS_PORT:-4566}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+x-runtime: &runtime
+  image: distributed-systems-lab-runtime:local
+  pull_policy: never
+  environment: *env
+x-domain: &domain
+  <<: *runtime
+  command: ["sh","-ec","python -m shared.migrate && exec python services/$$SERVICE-service/server.py"]
+  depends_on:
+    aws-init:
+      condition: service_completed_successfully
+    db-init:
+      condition: service_completed_successfully
+  healthcheck:
+    test: ["CMD","python","-c","import grpc,lab_pb2 as p,lab_pb2_grpc as g; g.ControlStub(grpc.insecure_channel('localhost:50051')).Health(p.Empty(),timeout=2)"]
+    interval: 10s
+    timeout: 4s
+    retries: 10
+
+services:
+  postgres:
+    image: postgres:16.4
+    environment:
+      POSTGRES_PASSWORD: admin_local
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infrastructure/postgres/01-catalog.sql:/docker-entrypoint-initdb.d/01-catalog.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "catalog_app", "-d", "catalog"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  localstack:
+    image: localstack/localstack:3.8.1
+    environment:
+      SERVICES: s3,sqs,sns
+      SQS_ENDPOINT_STRATEGY: dynamic
+      SQS_ENABLE_MESSAGE_RETENTION_PERIOD: "1"
+    ports:
+      - "127.0.0.1:${AWS_PORT:-4566}:4566"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:4566/_localstack/health"]
+      interval: 4s
+      timeout: 3s
+      retries: 30
+
+  aws-init:
+    <<: *runtime
+    build:
+      context: .
+      dockerfile: services/api-gateway/Dockerfile
+    command: ["python", "-m", "infra.bootstrap"]
+    depends_on:
+      localstack:
+        condition: service_healthy
+
+  db-init:
+    image: postgres:16.4
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: admin_local
+    volumes:
+      - ./infrastructure/postgres/services.sh:/init.sh:ro
+    command: ["sh", "/init.sh"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api-gateway:
+    <<: *runtime
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "127.0.0.1:${API_PORT:-18080}:8000"
+    depends_on:
+      inventory-service:
+        condition: service_started
+      order-service:
+        condition: service_started
+      billing-service:
+        condition: service_started
+      file-service:
+        condition: service_started
+      notification-service:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health/ready', timeout=6)"]
+      interval: 10s
+      timeout: 7s
+      retries: 12
+
+  inventory-service:
+    <<: *domain
+    environment:
+      <<: *env
+      SERVICE: inventory
+      DATABASE_URL: postgresql+psycopg://catalog_app:catalog_local@postgres:5432/catalog
+    ports:
+      - "127.0.0.1:50151:50051"
+
+  order-service:
+    <<: *domain
+    environment:
+      <<: *env
+      SERVICE: order
+      DATABASE_URL: postgresql+psycopg://orders_app:orders_local@postgres:5432/orders
+    ports:
+      - "127.0.0.1:50152:50051"
+
+  billing-service:
+    <<: *domain
+    environment:
+      <<: *env
+      SERVICE: billing
+      DATABASE_URL: postgresql+psycopg://billing_app:billing_local@postgres:5432/billing
+    ports:
+      - "127.0.0.1:50153:50051"
+
+  file-service:
+    <<: *domain
+    environment:
+      <<: *env
+      SERVICE: file
+      DATABASE_URL: postgresql+psycopg://files_app:files_local@postgres:5432/files
+    ports:
+      - "127.0.0.1:50154:50051"
+
+  notification-service:
+    <<: *domain
+    environment:
+      <<: *env
+      SERVICE: notification
+      DATABASE_URL: postgresql+psycopg://notifications_app:notifications_local@postgres:5432/notifications
+    ports:
+      - "127.0.0.1:50155:50051"
+
+  frontend:
+    build: frontend
+    ports:
+      - "127.0.0.1:${WEB_PORT:-5173}:5173"
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5173').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
+
+  grpcurl:
+    image: fullstorydev/grpcurl:v1.9.3
+    profiles: [tools]
+    volumes:
+      - ./proto:/proto:ro
+  jaeger:
+    image: jaegertracing/all-in-one:1.76.0
+    profiles: [observability]
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "127.0.0.1:16686:16686"
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: [observability]
+    volumes:
+      - ./infrastructure/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:19090:9090"
+  grafana:
+    image: grafana/grafana:12.2.0
+    profiles: [observability]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./infrastructure/observability/datasource.yml:/etc/grafana/provisioning/datasources/lab.yml:ro
+      - ./infrastructure/observability/provider.yml:/etc/grafana/provisioning/dashboards/lab.yml:ro
+      - ./infrastructure/observability/lab.json:/etc/grafana/lab/lab.json:ro
+    ports:
+      - "127.0.0.1:13000:3000"
+
+volumes:
+  pgdata:

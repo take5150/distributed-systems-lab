@@ -1,0 +1,26 @@
+x-test-runtime: &test-runtime "${COMPOSE_PROJECT_NAME}-runtime:local"
+services:
+  aws-init:
+    image: *test-runtime
+  localstack:
+    ports: !reset []
+  api-gateway:
+    image: *test-runtime
+    ports: !reset []
+  frontend:
+    ports: !override ["127.0.0.1::5173"]
+  inventory-service:
+    image: *test-runtime
+    ports: !reset []
+  order-service:
+    image: *test-runtime
+    ports: !reset []
+  billing-service:
+    image: *test-runtime
+    ports: !reset []
+  notification-service:
+    image: *test-runtime
+    ports: !reset []
+  file-service:
+    image: *test-runtime
+    ports: !reset []

@@ -1,0 +1,66 @@
+syntax = "proto3";
+package lab.v1;
+message Empty {}
+message Key { string id = 1; }
+message Keys { repeated string ids = 1; }
+message Product { string sku = 1; string name = 2; int32 stock = 3; }
+message Products { repeated Product items = 1; }
+message Stock { string sku = 1; int32 stock = 2; }
+message Reservation { string order_id = 1; string sku = 2; int32 quantity = 3; }
+message Count { int32 count = 1; }
+message NewOrder { string id = 1; string sku = 2; int32 quantity = 3; string delivery = 4; string saga = 5; }
+message Order { string id = 1; string sku = 2; int32 quantity = 3; string status = 4; int32 version = 5; string saga = 6; }
+message Orders { repeated Order items = 1; }
+message Invoice { string order_id = 1; string status = 2; string pdf = 3; string csv = 4; }
+message Invoices { repeated Invoice items = 1; }
+message FileKey { string key = 1; string version = 2; }
+message FileData { string key = 1; bytes content = 2; string content_type = 3; }
+message FileInfo { string key = 1; string version = 2; string content_type = 3; int32 size = 4; map<string,string> metadata = 5; }
+message Files { repeated FileInfo items = 1; }
+message FileEvent { string key = 1; string version = 2; string event = 3; }
+message FileEvents { repeated FileEvent items = 1; }
+message Notice { int32 sequence = 1; string event_id = 2; string event_type = 3; string order_id = 4; string detail = 5; }
+message Notices { repeated Notice items = 1; }
+message Switch { string name = 1; bool enabled = 2; }
+message Settings { map<string,bool> flags = 1; }
+service Control {
+ rpc Health(Empty) returns (Key);
+ rpc Configure(Switch) returns (Settings);
+ rpc Status(Empty) returns (Settings);
+}
+service Inventory {
+ rpc Create(Product) returns (Product);
+ rpc Get(Key) returns (Product);
+ rpc List(Empty) returns (Products);
+ rpc Batch(Keys) returns (Products);
+ rpc Replace(Product) returns (Product);
+ rpc SetStock(Stock) returns (Product);
+ rpc Delete(Key) returns (Empty);
+ rpc Reserve(Reservation) returns (Product);
+ rpc Release(Key) returns (Empty);
+ rpc ImportStock(stream Stock) returns (Count);
+ rpc StockSession(stream Key) returns (stream Product);
+}
+service OrderService {
+ rpc Create(NewOrder) returns (Order);
+ rpc Get(Key) returns (Order);
+ rpc List(Empty) returns (Orders);
+ rpc Projection(Empty) returns (Orders);
+ rpc Cancel(Key) returns (Order);
+ rpc ClaimBilling(Key) returns (Order);
+ rpc Watch(Key) returns (stream Order);
+}
+service Billing { rpc List(Empty) returns (Invoices); }
+service FileService {
+ rpc Put(FileData) returns (FileInfo);
+ rpc Get(FileKey) returns (FileData);
+ rpc Head(FileKey) returns (FileInfo);
+ rpc List(Empty) returns (Files);
+ rpc Delete(FileKey) returns (Empty);
+ rpc Sign(FileKey) returns (Key);
+ rpc History(Empty) returns (FileEvents);
+}
+service Notification {
+ rpc History(Count) returns (Notices);
+ rpc Watch(Count) returns (stream Notice);
+}
