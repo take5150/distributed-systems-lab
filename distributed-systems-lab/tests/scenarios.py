@@ -108,6 +108,41 @@ def test_normal_duplicate_docs_and_streams():
     )
 
 
+def test_manual_projection_isolated_replay():
+    sku = product()
+    order = new(sku, manual_projection=True)
+    path = "/api/lab/orders/" + order["id"]
+    other = new(sku)
+
+    def inspect():
+        return http.get(path).raise_for_status().json()
+
+    def ready():
+        snapshot = inspect()
+        events = snapshot["events"]
+        return (
+            len(events) == 3
+            and all(e["received"] and e["sent"] for e in events)
+            and any(n["event_type"] == "billing.completed" for n in snapshot["notices"])
+        )
+
+    wait(ready)
+    snapshot = inspect()
+    assert snapshot["manual_projection"] and "projection" not in snapshot
+    assert snapshot["original"]["status"] == "completed"
+    first, second, latest = snapshot["events"]
+    assert [e["data"]["version"] for e in snapshot["events"]] == [1, 2, 3]
+    assert all(n["order_id"] == order["id"] for n in snapshot["notices"])
+    other_path = "/api/lab/orders/" + other["id"]
+    wait(lambda: http.get(other_path).json().get("projection", {}).get("status") == "completed")
+    assert http.post(other_path + "/projection/" + first["event_id"]).status_code == 404
+    for item, expected in [(first, 1), (latest, 3), (second, 3), (latest, 3)]:
+        result = http.post(path + "/projection/" + item["event_id"]).raise_for_status()
+        assert result.json()["version"] == expected
+    assert inspect()["projection"] == snapshot["original"]
+    assert qty(sku) == 6
+
+
 def test_pause_resume_and_cancel():
     sku = product()
     with setting("billing", "paused"):

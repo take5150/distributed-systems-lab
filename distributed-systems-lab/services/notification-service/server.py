@@ -25,6 +25,13 @@ def notify(message):
 
 
 class Notification:
+    def OrderHistory(self, r: p.Key, c: grpc.ServicerContext) -> p.Notices:
+        with engine().connect() as db:
+            rows = sql(
+                db, "SELECT * FROM notices WHERE order_id=:id ORDER BY sequence", id=r.id
+            ).mappings()
+            return p.Notices(items=[p.Notice(**row) for row in rows])
+
     def History(self, r: p.Count, c: grpc.ServicerContext) -> p.Notices:
         with engine().connect() as db:
             rows = sql(

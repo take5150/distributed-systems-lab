@@ -8,9 +8,24 @@ message Products { repeated Product items = 1; }
 message Stock { string sku = 1; int32 stock = 2; }
 message Reservation { string order_id = 1; string sku = 2; int32 quantity = 3; }
 message Count { int32 count = 1; }
-message NewOrder { string id = 1; string sku = 2; int32 quantity = 3; string delivery = 4; string saga = 5; }
+message NewOrder { string id = 1; string sku = 2; int32 quantity = 3; string delivery = 4; string saga = 5; bool manual_projection = 6; }
 message Order { string id = 1; string sku = 2; int32 quantity = 3; string status = 4; int32 version = 5; string saga = 6; }
 message Orders { repeated Order items = 1; }
+message ProjectionStep { string order_id = 1; string event_id = 2; }
+message OrderEvent {
+  string event_id = 1;
+  string event_type = 2;
+  Order data = 3;
+  int32 attempt = 4;
+  bool sent = 5;
+  bool received = 6;
+}
+message OrderInspection {
+  Order original = 1;
+  Order projection = 2;
+  repeated OrderEvent events = 3;
+  bool manual_projection = 4;
+}
 message Invoice { string order_id = 1; string status = 2; string pdf = 3; string csv = 4; }
 message Invoices { repeated Invoice items = 1; }
 message FileKey { string key = 1; string version = 2; }
@@ -46,6 +61,8 @@ service OrderService {
  rpc Get(Key) returns (Order);
  rpc List(Empty) returns (Orders);
  rpc Projection(Empty) returns (Orders);
+ rpc Inspect(Key) returns (OrderInspection);
+ rpc ApplyEvent(ProjectionStep) returns (Order);
  rpc Cancel(Key) returns (Order);
  rpc ClaimBilling(Key) returns (Order);
  rpc Watch(Key) returns (stream Order);
@@ -61,6 +78,7 @@ service FileService {
  rpc History(Empty) returns (FileEvents);
 }
 service Notification {
+ rpc OrderHistory(Key) returns (Notices);
  rpc History(Count) returns (Notices);
  rpc Watch(Count) returns (stream Notice);
 }

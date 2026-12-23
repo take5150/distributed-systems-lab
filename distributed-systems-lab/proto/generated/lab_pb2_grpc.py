@@ -714,6 +714,16 @@ class OrderServiceStub(object):
                 request_serializer=lab__pb2.Empty.SerializeToString,
                 response_deserializer=lab__pb2.Orders.FromString,
                 _registered_method=True)
+        self.Inspect = channel.unary_unary(
+                '/lab.v1.OrderService/Inspect',
+                request_serializer=lab__pb2.Key.SerializeToString,
+                response_deserializer=lab__pb2.OrderInspection.FromString,
+                _registered_method=True)
+        self.ApplyEvent = channel.unary_unary(
+                '/lab.v1.OrderService/ApplyEvent',
+                request_serializer=lab__pb2.ProjectionStep.SerializeToString,
+                response_deserializer=lab__pb2.Order.FromString,
+                _registered_method=True)
         self.Cancel = channel.unary_unary(
                 '/lab.v1.OrderService/Cancel',
                 request_serializer=lab__pb2.Key.SerializeToString,
@@ -753,6 +763,18 @@ class OrderServiceServicer(object):
         raise NotImplementedError('Method not implemented!')
 
     def Projection(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def Inspect(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def ApplyEvent(self, request, context):
         """Missing associated documentation comment in .proto file."""
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -798,6 +820,16 @@ def add_OrderServiceServicer_to_server(servicer, server):
                     servicer.Projection,
                     request_deserializer=lab__pb2.Empty.FromString,
                     response_serializer=lab__pb2.Orders.SerializeToString,
+            ),
+            'Inspect': grpc.unary_unary_rpc_method_handler(
+                    servicer.Inspect,
+                    request_deserializer=lab__pb2.Key.FromString,
+                    response_serializer=lab__pb2.OrderInspection.SerializeToString,
+            ),
+            'ApplyEvent': grpc.unary_unary_rpc_method_handler(
+                    servicer.ApplyEvent,
+                    request_deserializer=lab__pb2.ProjectionStep.FromString,
+                    response_serializer=lab__pb2.Order.SerializeToString,
             ),
             'Cancel': grpc.unary_unary_rpc_method_handler(
                     servicer.Cancel,
@@ -923,6 +955,60 @@ class OrderService(object):
             '/lab.v1.OrderService/Projection',
             lab__pb2.Empty.SerializeToString,
             lab__pb2.Orders.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def Inspect(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/lab.v1.OrderService/Inspect',
+            lab__pb2.Key.SerializeToString,
+            lab__pb2.OrderInspection.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def ApplyEvent(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/lab.v1.OrderService/ApplyEvent',
+            lab__pb2.ProjectionStep.SerializeToString,
+            lab__pb2.Order.FromString,
             options,
             channel_credentials,
             insecure,
@@ -1426,6 +1512,11 @@ class NotificationStub(object):
         Args:
             channel: A grpc.Channel.
         """
+        self.OrderHistory = channel.unary_unary(
+                '/lab.v1.Notification/OrderHistory',
+                request_serializer=lab__pb2.Key.SerializeToString,
+                response_deserializer=lab__pb2.Notices.FromString,
+                _registered_method=True)
         self.History = channel.unary_unary(
                 '/lab.v1.Notification/History',
                 request_serializer=lab__pb2.Count.SerializeToString,
@@ -1440,6 +1531,12 @@ class NotificationStub(object):
 
 class NotificationServicer(object):
     """Missing associated documentation comment in .proto file."""
+
+    def OrderHistory(self, request, context):
+        """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
 
     def History(self, request, context):
         """Missing associated documentation comment in .proto file."""
@@ -1456,6 +1553,11 @@ class NotificationServicer(object):
 
 def add_NotificationServicer_to_server(servicer, server):
     rpc_method_handlers = {
+            'OrderHistory': grpc.unary_unary_rpc_method_handler(
+                    servicer.OrderHistory,
+                    request_deserializer=lab__pb2.Key.FromString,
+                    response_serializer=lab__pb2.Notices.SerializeToString,
+            ),
             'History': grpc.unary_unary_rpc_method_handler(
                     servicer.History,
                     request_deserializer=lab__pb2.Count.FromString,
@@ -1476,6 +1578,33 @@ def add_NotificationServicer_to_server(servicer, server):
  # This class is part of an EXPERIMENTAL API.
 class Notification(object):
     """Missing associated documentation comment in .proto file."""
+
+    @staticmethod
+    def OrderHistory(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/lab.v1.Notification/OrderHistory',
+            lab__pb2.Key.SerializeToString,
+            lab__pb2.Notices.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
 
     @staticmethod
     def History(request,

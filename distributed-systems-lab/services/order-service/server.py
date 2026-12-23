@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+import json
 import re
 import threading
 import time
@@ -6,6 +7,7 @@ from uuid import uuid4
 import grpc
 import lab_pb2 as p
 import lab_pb2_grpc as rpc
+from sqlalchemy.engine import Connection
 from shared import telemetry as tel
 from shared.events import background, consume, enqueue, event, publish, relay
 from shared.rpc import DomainError, invoke, serve
@@ -114,13 +116,12 @@ def reserve_pending(id):
 
 class Orders:
     def Create(self, r: p.NewOrder, c: grpc.ServicerContext) -> p.Order:
-        import json
-
         if (
             r.quantity <= 0
             or not re.fullmatch(r"[A-Z0-9][A-Z0-9_-]{0,31}", r.sku)
             or (r.id and not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", r.id))
             or r.delivery not in ("", "outbox", "direct")
+            or (r.manual_projection and r.delivery == "direct")
             or r.saga not in ("", "orchestration", "choreography")
         ):
             raise DomainError(grpc.StatusCode.INVALID_ARGUMENT, "注文パラメータが不正です")
@@ -128,21 +129,31 @@ class Orders:
         with engine().begin() as db:
             sql(
                 db,
-                """INSERT INTO orders(id,sku,quantity,status,saga,delivery,headers)
-                    VALUES(:id,:sku,:n,'reserving',:saga,:delivery,CAST(:ctx AS jsonb)) ON CONFLICT DO NOTHING""",
+                """INSERT INTO orders(id,sku,quantity,status,saga,delivery,headers,manual_projection)
+                    VALUES(:id,:sku,:n,'reserving',:saga,:delivery,CAST(:ctx AS jsonb),:manual)
+                    ON CONFLICT DO NOTHING""",
                 id=id,
                 sku=r.sku,
                 n=r.quantity,
                 saga=r.saga or "orchestration",
                 delivery=r.delivery or "outbox",
                 ctx=json.dumps(tel.carrier()),
+                manual=r.manual_projection,
             )
             row = lookup(db, id)
-            if (row["sku"], row["quantity"], row["delivery"], row["saga"]) != (
+            saved = (
+                row["sku"],
+                row["quantity"],
+                row["delivery"],
+                row["saga"],
+                row["manual_projection"],
+            )
+            if saved != (
                 r.sku,
                 r.quantity,
                 r.delivery or "outbox",
                 r.saga or "orchestration",
+                r.manual_projection,
             ):
                 raise DomainError(grpc.StatusCode.ALREADY_EXISTS, "同じ注文 ID に異なる内容")
         result = reserve_pending(id)
@@ -172,6 +183,48 @@ class Orders:
                     order(row) for row in sql(db, "SELECT * FROM order_view ORDER BY id").mappings()
                 ]
             )
+
+    def Inspect(self, r: p.Key, c: grpc.ServicerContext) -> p.OrderInspection:
+        with engine().connect().execution_options(isolation_level="REPEATABLE READ") as db:
+            # 原本・投影・送受信記録を同じ時点のスナップショットで比較する。
+            row = lookup(db, r.id)
+            result = p.OrderInspection(
+                original=order(row), manual_projection=row["manual_projection"]
+            )
+            view = sql(db, "SELECT * FROM order_view WHERE id=:id", id=r.id).mappings().first()
+            if view:
+                result.projection.CopyFrom(order(view))
+            events = sql(
+                db,
+                """SELECT o.id, o.body, o.attempt, o.sent_at, i.event_id
+                   FROM outbox o LEFT JOIN projection_inbox i ON i.event_id=o.id
+                   WHERE o.body->>'aggregate_id'=:id ORDER BY o.seq""",
+                id=r.id,
+            )
+            for item in events:
+                result.events.add(
+                    event_id=item.id,
+                    event_type=item.body["event_type"],
+                    data=order(item.body["data"]),
+                    attempt=item.attempt,
+                    sent=item.sent_at is not None,
+                    received=item.event_id is not None,
+                )
+            return result
+
+    def ApplyEvent(self, r: p.ProjectionStep, c: grpc.ServicerContext) -> p.Order:
+        with engine().begin() as db:
+            data = sql(
+                db,
+                "SELECT data FROM projection_inbox WHERE order_id=:oid AND event_id=:eid",
+                oid=r.order_id,
+                eid=r.event_id,
+            ).scalar()
+            if data is None:
+                raise DomainError(grpc.StatusCode.NOT_FOUND, "この注文の受信記録がありません")
+            apply_projection(db, data)
+            view = sql(db, "SELECT * FROM order_view WHERE id=:id", id=r.order_id)
+            return order(view.mappings().one())
 
     def Cancel(self, r: p.Key, c: grpc.ServicerContext) -> p.Order:
         with engine().begin() as db:
@@ -238,16 +291,34 @@ def on_result(message):
             transition(db, row, "compensated", "order.compensated")
 
 
-def project(message):
+def apply_projection(db: Connection, data: dict) -> None:
+    # 各イベントは注文のスナップショット。新しい版だけを採用し、再配信や逆順到着を許す。
+    sql(
+        db,
+        """INSERT INTO order_view VALUES(:id,:sku,:quantity,:status,:version,:saga)
+           ON CONFLICT(id) DO UPDATE SET status=excluded.status,version=excluded.version
+           WHERE order_view.version<excluded.version""",
+        **data,
+    )
+
+
+def project(message: dict) -> None:
     data = message["data"]
+    if data["id"] != message["aggregate_id"]:
+        raise ValueError("注文 ID が一致しません")
     with engine().begin() as db:
-        sql(
-            db,
-            """INSERT INTO order_view VALUES(:id,:sku,:quantity,:status,:version,:saga)
-              ON CONFLICT(id) DO UPDATE SET status=excluded.status,version=excluded.version
-              WHERE order_view.version<excluded.version""",
-            **data,
-        )
+        if lookup(db, data["id"])["manual_projection"]:
+            # 演習では受信を永続化してから SQS に ACK し、投影のタイミングだけを学習者に委ねる。
+            sql(
+                db,
+                """INSERT INTO projection_inbox(event_id,order_id,data)
+                   VALUES(:eid,:oid,CAST(:data AS jsonb)) ON CONFLICT(event_id) DO NOTHING""",
+                eid=message["event_id"],
+                oid=data["id"],
+                data=json.dumps(data),
+            )
+        else:
+            apply_projection(db, data)
 
 
 def recover():

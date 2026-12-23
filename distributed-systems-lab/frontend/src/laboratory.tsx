@@ -7,7 +7,7 @@ import {
 } from "react";
 
 type Row = Record<string, string | number | boolean>;
-type Order = {
+export type Order = {
   id: string;
   sku: string;
   quantity: number;
@@ -15,7 +15,8 @@ type Order = {
   version: number;
   saga: string;
 };
-type Notice = {
+export type Notice = {
+  event_id: string;
   sequence: number;
   order_id: string;
   event_type: string;
@@ -24,19 +25,25 @@ type Notice = {
 type FileItem = { key: string; size: number };
 type Switches = Record<string, Record<string, boolean> | null>;
 
-async function api<T>(path: string, options?: RequestInit): Promise<T> {
+export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(path, options);
   if (!res.ok) throw new Error(`HTTP ${res.status} · ${await res.text()}`);
   return res.status === 204 ? (undefined as T) : res.json();
 }
-function json(method: string, body: unknown): RequestInit {
+export function json(method: string, body: unknown): RequestInit {
   return {
     method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   };
 }
-function Frame({ title, children }: { title: string; children: ReactNode }) {
+export function Frame({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
   return (
     <section className="panel">
       <div className="panelhead">

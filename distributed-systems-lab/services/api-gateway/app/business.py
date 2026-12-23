@@ -27,6 +27,7 @@ class OrderInput(BaseModel):
     id: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,80}$")] | None = None
     saga: Literal["orchestration", "choreography"] = "orchestration"
     delivery: Literal["outbox", "direct"] = "outbox"
+    manual_projection: bool = False
 
 
 @router.post("/orders", status_code=201)

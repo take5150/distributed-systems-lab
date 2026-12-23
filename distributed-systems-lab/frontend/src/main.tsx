@@ -1,6 +1,7 @@
 import { FormEvent, ReactNode, useCallback, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
+import { ArchitectureLab } from "./architecture";
 import {
   Operations,
   FileLab,
@@ -23,11 +24,13 @@ type Page =
   | "catalog"
   | "aws"
   | "operations"
+  | "architecture"
   | "files"
   | "protocols"
   | "faults";
 const pages: Record<Page, string> = {
   overview: "稼働状況",
+  architecture: "設計パターン演習",
   catalog: "商品台帳",
   operations: "注文・請求・通知",
   aws: "AWS リソース",
@@ -360,7 +363,7 @@ function App() {
               onClick={() => setPage(p)}
             >
               <span aria-hidden="true">
-                {["▦", "▤", "▥", "▧", "◇", "⇄", "⚙"][i]}
+                {["▦", "⇢", "▤", "▥", "▧", "◇", "⇄", "⚙"][i]}
               </span>
               {pages[p]}
             </button>
@@ -376,9 +379,11 @@ function App() {
             <div className="phase">ローカル分散システム</div>
             <h1>{pages[page]}</h1>
           </div>
-          <button disabled={loading} onClick={refresh}>
-            {loading ? "取得中…" : "↻ 状態を更新"}
-          </button>
+          {page !== "architecture" && (
+            <button disabled={loading} onClick={refresh}>
+              {loading ? "取得中…" : "↻ 状態を更新"}
+            </button>
+          )}
         </header>
         {error && <p role="alert">{error}</p>}
         {page === "overview" && (
@@ -421,6 +426,7 @@ function App() {
           </>
         )}
         {page === "catalog" && <Catalog />}
+        {page === "architecture" && <ArchitectureLab />}
         {page === "operations" && <Operations />}
         {page === "files" && <FileLab />}
         {page === "protocols" && <ProtocolLab />}
@@ -447,7 +453,7 @@ function App() {
             </Panel>
           </>
         )}
-        {page !== "catalog" && (
+        {page !== "catalog" && page !== "architecture" && (
           <footer>
             最終照会 <time>{updated || "—"}</time> · SQS 件数は近似値
           </footer>

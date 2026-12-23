@@ -10,10 +10,34 @@ from pydantic import BaseModel, Field
 from infra.client import QUEUES, client, endpoint
 from shared.rpc import SERVICES, invoke, record
 from shared.telemetry import carrier
+from .sources import lesson_sources
 
 router = APIRouter(prefix="/api/lab", tags=["通信・障害演習"])
 
 gateway_flags = {"sqs_send_failure": False}
+
+
+@router.get("/sources")
+def sources() -> dict:
+    return lesson_sources()
+
+
+@router.get("/orders/{order_id}")
+def inspect_order(order_id: str) -> dict:
+    key = p.Key(id=order_id)
+    result = record(invoke("order", "Inspect", key))
+    try:
+        result["notices"] = record(invoke("notification", "OrderHistory", key, timeout=1))["items"]
+    except grpc.RpcError:
+        # 通知を停止しても Order 側の送受信と投影を観察できるようにする。
+        result["notices"] = None
+    return result
+
+
+@router.post("/orders/{order_id}/projection/{event_id}")
+def apply_event(order_id: str, event_id: str) -> dict:
+    step = p.ProjectionStep(order_id=order_id, event_id=event_id)
+    return record(invoke("order", "ApplyEvent", step))
 
 
 class Flag(BaseModel):

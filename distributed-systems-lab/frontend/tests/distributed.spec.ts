@@ -1,5 +1,44 @@
 import { test, expect } from "@playwright/test";
 
+test("演習注文の受信と手動投影、実行中のソースを読む", async ({
+  page,
+  request,
+}) => {
+  const sku = "LEARN-" + crypto.randomUUID().slice(0, 8).toUpperCase();
+  const created = await request.post("/api/products", {
+    data: { sku, name: "投影テスト", stock: 1 },
+  });
+  expect(created.status()).toBe(201);
+  await page.goto("/");
+  await page.getByRole("button", { name: "設計パターン演習" }).click();
+  await page.getByLabel("商品", { exact: true }).selectOption(sku);
+  await page.getByRole("button", { name: "演習注文を作成" }).click();
+  const snapshots = page.locator(".snapshots");
+  await expect(
+    page.getByLabel("追跡する注文").locator("option:checked"),
+  ).toContainText(sku);
+  await expect(snapshots).toContainText("completed · v3", { timeout: 15000 });
+  await expect(snapshots).toContainText("未反映");
+  await expect(page.locator(".notice")).toContainText([/billing.completed/]);
+  await page.getByRole("button", { name: "v1 を反映" }).click();
+  await expect(snapshots).toContainText("accepted · v1");
+  await page.getByRole("button", { name: "v3 を反映" }).click();
+  await expect(snapshots).toContainText("一致");
+  await page.getByRole("button", { name: "v1 を反映" }).click();
+  await expect(page.getByRole("status")).toContainText("v3 を維持");
+  await page.getByRole("button", { name: "CQRS", exact: true }).click();
+  await page.getByRole("button", { name: "apply_projection" }).click();
+  await expect(page.locator(".source")).toContainText(
+    "order_view.version<excluded.version",
+  );
+  await page.setViewportSize({ width: 375, height: 800 });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBeTruthy();
+});
+
 test("注文・非同期請求・再接続・プロトコル比較", async ({ page, request }) => {
   const sku = "WEB-" + crypto.randomUUID().slice(0, 8).toUpperCase();
   expect(

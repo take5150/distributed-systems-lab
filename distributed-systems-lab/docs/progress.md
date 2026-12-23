@@ -22,6 +22,18 @@
 | 6 リアルタイム | P6-02 | 双方向 WebSocket、再接続・履歴補完、注文状態と非同期進捗。Server/Client/Bidirectional Streaming を Unary に追加して grpcurl と BFF から検証 | P3-04、P6-01 |
 | 6 比較 | P6-03 | REST/GraphQL/BFF 経由 gRPC の実行画面。同一データで入出力、失敗、時間、直列化とペイロードサイズを比較。転送量は別測定 | P6-02 |
 
+## 設計パターン演習（2026-12-23）
+
+P3-02・P5-01〜03 の処理を [一件の注文から読む演習](labs/runbook.md#設計パターン演習) を追加した。注文ごとに原本、Outbox、投影、通知を比較し、演習注文では受信済みのイベントを選んで同じ投影 SQL を実行できる。通常注文と既存データは自動投影する。
+
+| 検証 | 結果 |
+|---|---|
+| 通常環境 | `docker compose config -q`、`make proto`、`make up`、`make health`、`make seed`、`make test` が成功。LocalStack 3.8.1、依存先8件正常、pytest 16件成功。既存のサンプル3件を保持 |
+| ソース表示 | TypeScript と Vite のビルド成功。Chromium で5テーマの18関数と既存注文の表示を確認 |
+| 隔離環境 | `WITH_BROWSER=1 make scenarios` 成功。LocalStack 3.8.1 で基本16件、分散処理12件、Chromium 5件が成功。手動投影と通常注文の並行動作、逆順・重複適用、他注文のイベント拒否、DB の権限分離、請求・在庫・DB の停止と復旧を確認 |
+
+今回は実 AWS への配送と監視 Profile の再検証は対象外。Strawberry の依存パッケージ名変更に関する既知の非推奨警告が1件出た。
+
 ## 学習順
 
 1. Phase 1 の labs/phase1.md を実施し、HTTP の応答と DB の行、SDK 呼出とキュー状態を対応付ける。

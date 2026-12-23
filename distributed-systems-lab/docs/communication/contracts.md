@@ -64,6 +64,12 @@ Phase 1 は SNS の購読フィルターと S3 ネイティブ通知を設定す
 
 正確な URL とパラメータは /openapi.json に掲載する。/api/orders の POST で sku、quantity、任意の id、delivery、saga を受け付ける。id は再試行時に同じ値を指定する。未指定なら発行された id を使って /api/orders/{id} を取得する。/api/orders?projected=true は投影側、POST /api/orders/{id}/cancel は受付済み注文のキャンセル。/api/invoices、/api/notifications?after=0 は履歴取得。
 
+設計パターン演習では `POST /api/orders` に `manual_projection: true` を指定する。既定値は false。手動投影は delivery が outbox のときに使える。同じ注文 ID での再試行時もこの設定を引き継ぐ。
+
+- `GET /api/lab/orders/{order_id}` は Order の原本・投影・Outbox と、Notification がその注文で記録した通知を返す。未投影なら projection を省略する。sent は SNS への送信記録、received は手動投影用の受信記録を表す。通知サービスに接続できないときは notices が null になる。
+- `POST /api/lab/orders/{order_id}/projection/{event_id}` はその注文の受信記録から読取モデルを更新し、適用後の状態を返す。該当する受信記録がなければ 404。古い版や同じ版を適用しても現在の版を維持する。
+- `GET /api/lab/sources` は演習用に選定した関数のファイル名・先頭行・コードを返す。
+
 /api/files の PUT はキーをクエリ、ファイル本体をバイナリの HTTP ボディで受け取る。GET は一覧、DELETE は削除。/api/files/content、metadata、url は key と任意の version を受け付ける。/api/files/events は処理済み S3 イベントを返す。署名 URL はホストのループバック用で有効期間300秒。
 
 POST /graphql は Strawberry Query と Mutation。/api/ws?after=連番 は WebSocket で通知と ping 応答を提供する。/api/lab/ 配下に比較、3種のストリーム橋渡し、障害スイッチ、SQS 操作をまとめた。共有する Protobuf 型、フィールド番号、全 RPC の要求と応答は [契約ファイル](../../proto/lab.proto) で確認できる。
