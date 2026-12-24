@@ -1,0 +1,19 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - web.yaml
+  - inventory
+  - order
+  - billing
+  - file
+  - notification
+patches:
+  # 請求の 2 Pod 同士と、注文・在庫のペアをそれぞれ別ホストに配置する。
+  - target:
+      kind: Deployment
+      name: billing-service
+    path: billing-placement.yaml
+  - target:
+      kind: Deployment
+      name: (order|inventory)-service
+    path: reservation-placement.yaml

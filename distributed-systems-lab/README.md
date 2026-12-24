@@ -1,8 +1,12 @@
 # Distributed Systems Lab
 
-WSL2 と Docker Compose で、注文を在庫引当・非同期請求・ファイル生成・通知まで追跡する学習用アプリケーション。各サービスを停止して、同期呼出の失敗と非同期キューの滞留を比較できる。
+注文を在庫引当・非同期請求・ファイル生成・通知まで追跡する学習用アプリケーション。各サービスを停止して、同期呼出の失敗と非同期キューの滞留を比較できる。
 
-## 起動
+## 複数ホストで起動する（Kubernetes）
+
+[複数ホストの起動・検証ガイド](docs/labs/multi-host.md) に沿って、別々の Linux マシンや VM に K3s を構築し、同じラボを配備できる。Order と Inventory の gRPC がノードをまたぎ、2 つの Billing Pod が別々のノードから同じ SQS キューを処理する。手元の PC 1 台では kind の 2 ワーカー構成で試せる。
+
+## 単一ホストで起動する（Docker Compose）
 
 Windows 11 の WSL2 Ubuntu から実行する。Docker Engine と Compose が必要。WSL2 Ubuntu 24.04 と Compose v5.8.0 で動作確認した。障害テスト用の Compose 上書きファイルは !override / !reset を使用する。初回ビルドは Docker Hub、PyPI、npm に接続する。アプリの業務通信はローカルで完結する。
 

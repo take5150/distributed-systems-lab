@@ -1,0 +1,66 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: lab-init-
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 240
+  ttlSecondsAfterFinished: 1800
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      volumes:
+        - name: init
+          configMap:
+            name: postgres-init
+      initContainers:
+        - name: db-init
+          image: postgres:16.4
+          command: [sh, /init/services.sh]
+          env:
+            - name: PGHOST
+              value: postgres
+            - name: PGUSER
+              value: postgres
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-admin
+                  key: POSTGRES_PASSWORD
+          volumeMounts:
+            - name: init
+              mountPath: /init
+              readOnly: true
+        # Pod の増減時には実行せず、各 DB の revision を配備ごとに一度だけ進める。
+        - &migration
+          name: inventory
+          image: dsl-lab/runtime:lab
+          imagePullPolicy: Never
+          command: [python, -m, shared.migrate]
+          envFrom:
+            - secretRef: {name: inventory-db}
+        - <<: *migration
+          name: order
+          envFrom:
+            - secretRef: {name: order-db}
+        - <<: *migration
+          name: billing
+          envFrom:
+            - secretRef: {name: billing-db}
+        - <<: *migration
+          name: file
+          envFrom:
+            - secretRef: {name: file-db}
+        - <<: *migration
+          name: notification
+          envFrom:
+            - secretRef: {name: notification-db}
+      containers:
+        - name: aws-init
+          image: dsl-lab/runtime:lab
+          imagePullPolicy: Never
+          command: [python, -m, infra.bootstrap]
+          envFrom:
+            - configMapRef: {name: local-aws}

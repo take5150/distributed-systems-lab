@@ -1,0 +1,49 @@
+# サービス名、Pod ラベル、DB は各サービスの Kustomization で設定する。
+apiVersion: v1
+kind: Service
+metadata:
+  name: service
+spec:
+  ports:
+    - name: grpc
+      port: 50051
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: service
+spec:
+  replicas: 1
+  # 2 ホストの両方を使用中でも、古い Pod から順に入れ替えられるようにする。
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 0
+  template:
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: server
+          image: dsl-lab/runtime:lab
+          imagePullPolicy: Never
+          command: [python, "services/$(SERVICE)-service/server.py"]
+          envFrom:
+            - configMapRef: {name: local-aws}
+          readinessProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - |
+                  import grpc, lab_pb2, lab_pb2_grpc
+                  with grpc.insecure_channel("127.0.0.1:50051") as channel:
+                      lab_pb2_grpc.ControlStub(channel).Health(lab_pb2.Empty(), timeout=2)
+            timeoutSeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 50051
+            periodSeconds: 15
+            failureThreshold: 4
