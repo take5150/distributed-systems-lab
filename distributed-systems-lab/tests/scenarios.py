@@ -281,3 +281,51 @@ def test_file_failure_and_version_read():
     assert http.get("/api/files/content", params={"key": key}).content == b"next"
     http.delete("/api/files", params={"key": key}).raise_for_status()
     assert http.get("/api/files/metadata", params={"key": key}).status_code == 404
+
+
+def test_comparison_consumers():
+    for mode, count in [("single", 1), ("triple", 3), ("contract", 2)]:
+        response = http.post("/api/lab/compare/consumers/" + mode, timeout=30)
+        result = response.raise_for_status().json()
+        rows = result["rows"]
+        assert len({r["worker"] for r in rows}) == count
+        assert result["elapsed_ms"] > 0
+        if mode == "contract":
+            assert len(rows) == 6
+            assert {r["event_id"] for r in rows if r["reader"] == 1} == {
+                r["event_id"] for r in rows if r["reader"] == 2
+            }
+            for row in rows:
+                assert row["result"].startswith("受理") == (row["version"] <= row["reader"])
+        else:
+            assert len(rows) == len({r["event_id"] for r in rows}) == 9
+
+
+def test_comparison_lost_reply_and_delay():
+    path = "/api/lab/compare/order"
+    sku = product()
+    body = {"id": "trial-" + uuid4().hex, "sku": sku}
+    lost = http.post(path, json=body | {"lose_response": True})
+    assert lost.status_code == 504 and lost.headers["X-Lab-Loss"] == "1"
+    assert qty(sku) == 9
+    http.post(path, json=body).raise_for_status()
+    assert qty(sku) == 9
+    second = body | {"id": "trial-" + uuid4().hex}
+    http.post(path, json=second).raise_for_status()
+    assert qty(sku) == 8
+    third = body | {"id": "trial-" + uuid4().hex}
+    assert http.post(path, json=third | {"delay_ms": 2001}).status_code == 422
+    slow = http.post(path, json=third | {"delay_ms": 1600})
+    assert slow.status_code == 504 and slow.json()["grpc_code"] == "DEADLINE_EXCEEDED"
+    wait(lambda: state(third["id"]) == "completed")
+    assert qty(sku) == 7
+
+
+def test_comparison_reverse_delivery():
+    order = new(product(), manual_projection=True)
+    path = "/api/lab/orders/" + order["id"]
+    wait(lambda: sum(e["received"] for e in http.get(path).json()["events"]) == 3)
+    rows = http.post("/api/lab/compare/reverse/" + order["id"]).raise_for_status().json()
+    assert [r["data"]["version"] for r in rows] == [3, 2, 1]
+    assert [r["view"]["version"] for r in rows] == [3, 3, 3]
+    assert http.get(path).json()["projection"]["status"] == "completed"

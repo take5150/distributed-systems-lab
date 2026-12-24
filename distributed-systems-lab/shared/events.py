@@ -13,6 +13,8 @@ from shared.store import engine, sql
 
 
 def event(kind: str, aggregate: str, data: dict) -> dict:
+    # event_id は同じイベントを再送・照合するための ID。aggregate_id はどの注文などに属するかを示す ID。
+    # order.created では data にその時点の注文の版と状態が入る。
     headers = tel.carrier()
     return dict(
         schema_version=1,
@@ -65,6 +67,8 @@ def publish(message: dict, retry_count: int = 0) -> None:
 
 
 def relay() -> None:
+    # 業務処理のコミット後に残った Outbox を読み、SNS への送信を試す。失敗時は次回の送信時刻を保存する。
+    # 送信成功と sent_at の保存の間で停止すると同じ ID が再送され得るため、受信側で重複に備える。
     with engine().begin() as db:
         row = (
             sql(
@@ -136,6 +140,7 @@ def consume(queue: str, handle, pause="paused"):
                     handle(body)
                     if enabled("duplicate"):
                         handle(body)
+                    # 処理が完了してから SQS のメッセージを削除する。処理中に失敗した場合は削除せず、再配信に回す。
                     sqs.delete_message(QueueUrl=url, ReceiptHandle=msg["ReceiptHandle"])
             except Exception:
                 sqs.change_message_visibility(

@@ -1,0 +1,5 @@
+# ホスト上の DBeaver から接続するためのループバック公開。
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:${DB_INSPECT_PORT:-15432}:5432"

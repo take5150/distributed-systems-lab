@@ -1,6 +1,7 @@
 import asyncio
 import contextlib
 from typing import Annotated, Literal
+from urllib.parse import quote
 from uuid import uuid4
 import grpc
 import lab_pb2 as p
@@ -21,6 +22,8 @@ from .catalog import Sku
 router = APIRouter(prefix="/api", tags=["業務"])
 
 
+# Pydantic の入力モデル。Django の Form に近く、FastAPI が JSON を読み取って型や制約を確認してから
+# create_order に渡す。注文の受付可否は、その先の Order と Inventory が判断する。
 class OrderInput(BaseModel):
     sku: Sku
     quantity: Annotated[int, Field(strict=True, gt=0, le=2147483647)]
@@ -30,8 +33,11 @@ class OrderInput(BaseModel):
     manual_projection: bool = False
 
 
+# デコレーターは Django の URL パターンとビューの対応にあたる。POST /api/orders をこの関数に結び付ける。
 @router.post("/orders", status_code=201)
 def create_order(data: OrderInput):
+    # HTTP 用の入力を gRPC 契約の NewOrder に詰め、別プロセスの Order.Create が返した注文を JSON に変換する。
+    # 通常の新規注文では、Order が在庫引当と受付の保存を終えてから HTTP 201 が返る。請求はキュー経由で進む。
     return record(
         invoke(
             "order", "Create", p.NewOrder(**(data.model_dump() | {"id": data.id or str(uuid4())}))
@@ -81,13 +87,18 @@ async def upload(key: str, request: Request):
     return record(await asyncio.to_thread(invoke, "file", "Put", message))
 
 
+# 請求一覧が返した S3 キーを使って File.Get を呼ぶ。File が取得したバイト列をダウンロード応答にする。
 @router.get("/files/content")
 def download(key: str, version: str = ""):
     obj = invoke("file", "Get", p.FileKey(key=key, version=version))
+    filename = key.rsplit("/", 1)[-1] or "download"
     return Response(
         obj.content,
         media_type="application/octet-stream",
-        headers={"Content-Disposition": "attachment", "X-Content-Type-Options": "nosniff"},
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 
@@ -117,6 +128,8 @@ def notifications(after: int = Query(0, ge=0)):
     return [record(i) for i in invoke("notification", "History", p.Count(count=after)).items]
 
 
+# ブラウザとの WebSocket を開き、Notification.Watch の gRPC ストリームを JSON 通知として中継する。
+# after はブラウザが前回受け取った通知の連番。再接続時はその続きから取得できる。
 @router.websocket("/ws")
 async def socket(ws: WebSocket, after: int = Query(0, ge=0)):
     await ws.accept()

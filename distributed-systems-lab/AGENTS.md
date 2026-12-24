@@ -7,5 +7,5 @@
 - AWS SDK はローカル接続ガードとダミー資格情報を経由させる。公開ポートはループバックに限定し、Docker Socket、実 AWS 資格情報、認証トークンをアプリに渡さない。
 - Python は型ヒントを使い、トランザクション境界や再試行の理由を日本語で説明する。生成 Stub は proto/generated/ に分離する。
 - ランタイムの直接・間接依存を固定する。Python の変更は requirements.in と requirements.txt、Node の変更は package.json と package-lock.json を一緒に更新する。
-- docker compose config -q、make up、make health、make test を実行する。分散処理の変更は make scenarios、UI の変更は WITH_BROWSER=1 make scenarios で検査する。実際に使ったエミュレーターと未検証事項を記録する。
+- 実装の処理の流れや動作を変えた場合は、変更箇所とその影響範囲に絞ってテストし、関連する既存の動作に意図しない影響がないことを確認する。注文登録から一連のシナリオをやり直すのは、変更の影響を確認するために必要な場合に限る。処理の流れや動作に変更がない場合、テストは不要とする。テストを実施した場合は、実際に使ったエミュレーターと未検証事項を記録する。
 - seed と AWS 初期化は再実行可能にする。テストデータには専用の識別子を付け、自分で作成したものだけを片付ける。全データの削除には make reset の明示確認を使う。

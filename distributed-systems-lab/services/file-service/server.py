@@ -102,6 +102,8 @@ class Files:
 
 
 def record_events(message):
+    # S3 の作成通知を file-events キューから受け取る。オブジェクト本体は S3 にあり、
+    # File DB にはキー・バージョン・イベント名を履歴として保存する。
     for item in message.get("Records", []):
         obj = item["s3"]["object"]
         key, version = unquote_plus(obj["key"]), obj.get("versionId", "")

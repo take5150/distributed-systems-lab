@@ -295,7 +295,8 @@ class InventoryServicer(object):
         raise NotImplementedError('Method not implemented!')
 
     def Reserve(self, request, context):
-        """Missing associated documentation comment in .proto file."""
+        """Order が引当を依頼する同期 RPC。注文 ID・SKU・数量を受け取り、引当後の商品を返す。
+        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
@@ -745,7 +746,8 @@ class OrderServiceServicer(object):
     """Missing associated documentation comment in .proto file."""
 
     def Create(self, request, context):
-        """Missing associated documentation comment in .proto file."""
+        """BFF から注文を受け付ける RPC。引当は Order が Inventory に依頼し、受付結果を BFF に返す。
+        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')

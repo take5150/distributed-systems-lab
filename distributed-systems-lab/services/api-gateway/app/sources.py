@@ -10,6 +10,7 @@ LESSONS = {
     "services/order-service/server.py": [
         "Create",
         "reserve_pending",
+        "ClaimBilling",
         "transition",
         "on_result",
         "workers",
@@ -18,10 +19,12 @@ LESSONS = {
         "apply_projection",
         "Projection",
     ],
-    "shared/events.py": ["enqueue", "relay", "publish", "consume"],
-    "services/billing-service/server.py": ["bill"],
-    "services/inventory-service/server.py": ["settle"],
+    "shared/events.py": ["event", "enqueue", "relay", "publish", "consume"],
+    "services/billing-service/server.py": ["bill", "put_once"],
+    "services/inventory-service/server.py": ["Reserve", "Release", "settle"],
     "services/notification-service/server.py": ["notify"],
+    "services/file-service/server.py": ["record_events"],
+    "infrastructure/localstack/bootstrap.py": ["configure"],
 }
 
 
@@ -30,7 +33,11 @@ def lesson_sources() -> dict:
     root = Path(__file__).resolve().parents[3]
     snippets = {}
     for path, names in LESSONS.items():
-        source = (root / path).read_text(encoding="utf-8")
+        source_path = root / path
+        if path == "infrastructure/localstack/bootstrap.py" and not source_path.is_file():
+            # Dockerfile は LocalStack のモジュールを infra パッケージに配置する。
+            source_path = root / "infra/bootstrap.py"
+        source = source_path.read_text(encoding="utf-8")
         lines = source.splitlines()
         for node in ast.walk(ast.parse(source)):
             if isinstance(node, ast.FunctionDef) and node.name in names:

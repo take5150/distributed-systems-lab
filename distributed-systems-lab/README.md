@@ -17,15 +17,53 @@ make seed
 2. 注文一覧の状態が completed になったら、「ファイル管理」で請求 PDF と CSV を取得する。ブラウザの開発者ツールでは HTTP と WebSocket、[Swagger UI](http://127.0.0.1:5173/docs) では REST の入力・応答を確認できる。
 3. 請求の非同期性を観察するには「障害検証」で billing の Worker を一時停止して、別の注文を登録する。「AWS リソース」で billing キューの滞留を確認し、Worker を再開する。
 
-BFF の公開ポートはホストの既存サービスと共存できる 18080。React は5173、LocalStack は4566。変更は .env.example を .env にコピーし WEB_PORT / API_PORT / AWS_PORT を指定する。各業務サービスの gRPC は localhost の 50151〜50155。PostgreSQL は Compose 内でのみ待ち受ける。[OpenAPI 定義](http://127.0.0.1:18080/openapi.json) ・ [Readiness](http://127.0.0.1:18080/api/health/ready)
+BFF の公開ポートはホストの既存サービスと共存できる 18080。React は5173、LocalStack は4566。変更は .env.example を .env にコピーし WEB_PORT / API_PORT / AWS_PORT を指定する。各業務サービスの gRPC は localhost の 50151〜50155。PostgreSQL は `127.0.0.1:15432` で接続できる。[OpenAPI 定義](http://127.0.0.1:18080/openapi.json) ・ [Readiness](http://127.0.0.1:18080/api/health/ready)
+
+## DBeaver でサービスの DB を見る
+
+`docker compose up -d` でラボを起動すると、Compose が `compose.override.yaml` を自動で読み込み、PostgreSQL をホストのループバックに公開する。公開設定の変更時には PostgreSQL コンテナが再作成され、既存のデータは `pgdata` ボリュームに残る。PostgreSQL だけを起動し、ヘルスチェックの成功を待つ場合は次を実行する。
+
+```bash
+docker compose up -d --wait postgres
+```
+
+DBeaver で「新しいデータベース接続」から PostgreSQL を選択し、ホスト `127.0.0.1`、ポート `15432` を指定する。各 DB に対して個別に接続を作る。ポートが使用中なら `.env` の `DB_INSPECT_PORT` に空いているポートを指定する。
+
+| サービス | データベース | ユーザー | ローカル用パスワード | 観察できるテーブル |
+|---|---|---|---|---|
+| Inventory | `catalog` | `catalog_app` | `catalog_local` | `products`、`reservations` |
+| Order | `orders` | `orders_app` | `orders_local` | `orders`、`outbox`、`projection_inbox`、`order_view` |
+| Billing | `billing` | `billing_app` | `billing_local` | `invoices`、`outbox` |
+| File | `files` | `files_app` | `files_local` | `file_events` |
+| Notification | `notifications` | `notifications_app` | `notifications_local` | `notices` |
+
+接続後は `public` スキーマの `Tables` を開く。注文 ID は `orders.id`、`reservations.order_id`、`invoices.order_id`、`notices.order_id` で照合できる。`file_events` は請求一覧の PDF・CSV キーで照合する。各接続はサービスの業務ロールを使うので、観察には SELECT を使うか、DBeaver の接続を読み取り専用に設定する。
+
+ポート公開を解除するには `docker compose -f compose.yaml up -d --wait postgres` を実行する。次回 `-f` を省略して起動すると、公開設定が再び適用される。
 
 ## 注文を動かしながら設計を読む
 
-[ダッシュボード](http://127.0.0.1:5173) の「設計パターン演習」で商品を選び、「演習注文を作成」を押す。通常の注文と同じく在庫を1点引き当て、請求・ファイル生成・通知まで実行する。演習注文は読取モデルへの反映だけを手動で進める。
+[システム全体図](http://127.0.0.1:5173/#flow) の「シナリオ別」で「正常系を見る」→「連続再生」を選ぶと、注文受付から請求完了までをサンプルで追える。青い SQS キューや関数を選ぶと一時停止し、処理先を強調する。「JSON と照合」でメッセージ本文と DB の変更を確認できる。サンプルの再生は実際の注文やデータの更新を行わない。
+
+「シナリオ」欄の末尾にある「比較①」〜「比較⑤」では、応答消失、水平分散、順序逆転、障害の連鎖、契約変更を再生できる。図の下に各時点の結果が残る。水平分散の時間は1件250 msで均等に分担した場合の理論値。「分散処理の比較で実験する」から実測画面へ移動できる。
+
+「請求失敗と引当解除」では同じ場面で補償方式を切り替えられる。「CQRS」では原本と一覧の版、「GraphQL」ではリゾルバーが呼ぶ関数と、同じ 3 注文を取得する際の RPC 回数に注目する。
+
+[イベント別のメッセージ配送図](docs/architecture/message-routes.svg) で、発行元から SNS、SQS、消費者までを横に追える。[配送の読み方と請求失敗時の分岐](docs/architecture/aws.md#イベント別のメッセージ配送図) も参照。
+
+[ダッシュボード](http://127.0.0.1:5173) の「設計パターン演習」を開く。構成図で BFF から在庫引当までの同期経路と、SNS/SQS から各 Worker への非同期経路を確認する。図の各ボタンから、コミット境界とメッセージを扱う処理を行番号付きのソースで読める。
+
+商品を選んで「演習注文を作成」を押す。通常の注文と同じく在庫を1点引き当て、請求・ファイル生成・通知まで実行する。演習注文は読取モデルへの反映だけを手動で進める。
 
 1. 書込モデルが `completed · v3`、読取モデルが「未反映」の時点で、Outbox と通知の `order.created` を開き、イベント ID を照合する。
 2. 「v1 を反映」→「v3 を反映」→「v1 を反映」の順で押す。「実装を読む」の「CQRS」→ `apply_projection` で、最後の操作で版が戻らない理由を確かめる。
 3. [演習の手順と読みどころ](docs/labs/runbook.md#設計パターン演習) に沿って、注文受付から非同期処理、障害時の補償までを追う。
+
+## 分散処理の比較
+
+[分散処理の比較](http://127.0.0.1:5173/#compare) で応答消失、Consumer の水平分散、イベントの順序逆転、障害の連鎖、契約変更を実行できる。最初は「応答消失」で、再試行時の注文 ID が請求件数にどう影響するか確認する。
+
+注文を使う実験は専用商品と注文履歴を残す。「障害の連鎖」は他の注文も約5秒間遮断することがある。[実験ごとの手順と期待結果](docs/labs/runbook.md#分散処理の比較)
 
 ## コマンド
 

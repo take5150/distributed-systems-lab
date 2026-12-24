@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, Frame, json, type Notice, type Order } from "./laboratory";
 
 type OrderEvent = {
@@ -19,55 +19,159 @@ type Inspection = {
 type Product = { sku: string; name: string; stock: number };
 type Snippet = { file: string; line: number; code: string };
 
-const topics = [
-  {
+const topics = {
+  order: {
     title: "注文と在庫引当",
     question: "注文の応答はどこまで待つ？",
-    guide:
-      "Create は注文を reserving で保存します。reserve_pending が在庫引当の応答を待ち、成功すると accepted に進めます。請求はこの後に別の Worker が処理します。",
-    functions: ["create_order", "Create", "reserve_pending"],
+    transaction:
+      "Create が orders に reserving を保存してコミット。reserve_pending は次の Order トランザクションで注文行をロックし、Inventory の Reserve を待ちます。Reserve は別の DB で引当、在庫減算、inventory.reserved の Outbox 登録をまとめてコミットします。",
+    message:
+      "BFF は POST /api/orders を Create RPC に変換します。引当成功後、Order は accepted への更新と order.created の Outbox 登録をコミットして応答します。同じ注文 ID の引当は Reserve で照合します。",
+    functions: ["create_order", "Create", "reserve_pending", "Reserve", "transition"],
   },
-  {
+  outbox: {
     title: "Outbox",
     question: "注文の保存直後に SNS が止まったら？",
-    guide:
-      "transition と enqueue に同じ db を渡すので、状態変更と送信予定が一緒に確定します。relay は未送信の行を選び、失敗すると次の試行時刻を延ばします。送信済みの記録前に停止すると再送が起こり得ます。",
-    functions: ["transition", "enqueue", "relay", "publish"],
+    transaction:
+      "transition と enqueue は同じ DB 接続を使います。Relay は別トランザクションで未送信の行を FOR UPDATE SKIP LOCKED で取得し、SNS の応答後に sent_at を記録します。",
+    message:
+      "event が event_id、aggregate_id、correlation_id と data を作り、publish が event_type を SNS の属性に設定します。送信後、sent_at のコミット前に停止すると同じ event_id で再送されます。direct の order.created は注文コミット後に直接発行されます。",
+    functions: ["transition", "event", "enqueue", "relay", "publish", "reserve_pending"],
   },
-  {
-    title: "イベント駆動",
-    question: "同じ注文を請求と通知が独立して処理できるのはなぜ？",
-    guide:
-      "SNS は order.created を billing・notification・order-view の別々の SQS キューへ配信します。consume が処理成功後にメッセージを削除する位置と、bill と notify が重複を防ぐ条件を探してみましょう。",
-    functions: ["consume", "bill", "notify", "workers"],
+  delivery: {
+    title: "イベント配送",
+    question: "どのイベントがどのキューに届く？",
+    transaction:
+      "consume は各キューのハンドラーを呼び、DB コミットを含む処理が終わってから SQS の DeleteMessage を呼びます。",
+    message:
+      "configure が SNS 購読ごとに event_type のフィルターと RawMessageDelivery を設定します。失敗時はメッセージを残して可視性タイムアウトを延ばします。受信上限に達したメッセージは専用 DLQ に移ります。",
+    functions: ["configure", "publish", "consume", "workers"],
   },
-  {
+  billing: {
+    title: "請求",
+    question: "請求の途中で停止したら、どこから再開する？",
+    transaction:
+      "bill は請求 DB で注文単位のロックを取り、既存の請求を照合します。ClaimBilling は Order DB で別にコミットし、S3 への保存も個別に確定します。請求行と結果イベントの Outbox は請求 DB で同時にコミットします。",
+    message:
+      "billing キューの order.created が起点です。S3 の PDF/CSV は注文 ID から作った固定キーで照合し、再処理時に既存ファイルを再利用します。Billing の Relay が billing.completed または billing.failed を発行します。",
+    functions: ["bill", "ClaimBilling", "put_once", "enqueue", "consume"],
+  },
+  saga: {
     title: "Saga",
-    question: "請求に失敗したら、誰が在庫を戻す？",
-    guide:
-      "bill が発行した billing.failed を on_result が受信します。orchestration では Order が Release を呼び、choreography では Inventory が失敗イベントに反応します。補償後の状態は compensated です。",
-    functions: ["bill", "on_result", "settle"],
+    question: "請求結果で誰が注文と在庫を更新する？",
+    transaction:
+      "Order は on_result で注文行をロックし、状態と Outbox を更新します。在庫を戻す Release は Inventory DB で引当解除、在庫加算、inventory.released の Outbox 登録をまとめてコミットします。",
+    message:
+      "billing.completed で Order は completed に進み、Inventory は引当を消費済みにします。billing.failed では Orchestration が Release RPC を呼び、Choreography では Inventory が失敗イベントを受けて解除し、Order が inventory.released を受けて補償を確定します。",
+    functions: ["on_result", "settle", "Release", "transition", "consume"],
   },
-  {
+  cqrs: {
     title: "CQRS",
     question: "新しい版の後に古い版が届いたら？",
-    guide:
-      "project が受け取るデータは、その版の注文全体です。演習では受信記録から ApplyEvent を呼び、通常注文と同じ SQL で投影します。WHERE の条件と、一覧で Projection を選ぶ分岐を確認しましょう。",
-    functions: [
-      "project",
-      "ApplyEvent",
-      "apply_projection",
-      "orders",
-      "Projection",
-    ],
+    transaction:
+      "project は自動投影なら order_view、手動投影なら projection_inbox を更新してコミットします。手動で反映すると ApplyEvent が受信済みデータを読み、別トランザクションで order_view を更新します。",
+    message:
+      "order-view キューには版付きの注文スナップショットが届きます。apply_projection の SQL は版が進む場合に更新します。読取 API は Projection を呼ぶと order_view を参照します。",
+    functions: ["project", "ApplyEvent", "apply_projection", "orders", "Projection", "consume"],
   },
-];
+  notification: {
+    title: "通知",
+    question: "同じイベントが届くと通知は増える？",
+    transaction:
+      "notify は通知 DB で連番の採番を直列化し、event_id の一意制約を使って notices に保存します。",
+    message:
+      "notification キューは注文、請求結果、在庫引当・解除のイベントを受け取ります。注文の追跡画面で Outbox と通知の event_id を照合できます。",
+    functions: ["notify", "configure", "consume"],
+  },
+  file: {
+    title: "ファイル",
+    question: "S3 の変更をどう記録する？",
+    transaction:
+      "record_events はオブジェクトのキー、版、イベント名、sequencer を組み合わせて File DB の file_events に重複を防いで記録します。",
+    message:
+      "S3 のオブジェクト作成通知は file-events キューに届きます。PDF/CSV の保存をきっかけに、File Worker が通知を受信して履歴を記録します。",
+    functions: ["record_events", "configure", "put_once", "consume"],
+  },
+};
 
-function Reader() {
+type Topic = keyof typeof topics;
+type OpenSource = (topic: Topic, name?: string) => void;
+
+function ArchitectureMap({ open }: { open: OpenSource }) {
+  const subscribers = [
+    ["billing", "Billing · billing DB", "order.created", "billing", "bill"],
+    ["order-results", "Order · orders DB", "請求結果 / inventory.released", "saga", "on_result"],
+    ["inventory-saga", "Inventory · catalog DB", "請求結果", "saga", "settle"],
+    ["order-view", "Order · order_view / projection_inbox", "注文イベント", "cqrs", "project"],
+    ["notification", "Notification · notifications DB", "注文 / 請求結果 / 引当・解除", "notification", "notify"],
+  ] as const;
+
+  return (
+    <Frame title="システム構成と処理の流れ">
+      <p>同期で受け付け、キューを介して処理を続けます。図の各ボタンから対応する実装を開けます。</p>
+      <div className="system-map">
+        <h3>同期リクエスト · 注文の入口から在庫引当まで</h3>
+        <div className="map-route">
+          <div className="map-client">ブラウザ</div>
+          <span className="map-edge">REST</span>
+          <button onClick={() => open("order", "create_order")}>BFF</button>
+          <span className="map-edge">gRPC Create</span>
+          <button onClick={() => open("order", "Create")}>
+            Order<small>orders DB</small>
+          </button>
+          <span className="map-edge">gRPC Reserve</span>
+          <button onClick={() => open("order", "Reserve")}>
+            Inventory<small>catalog DB</small>
+          </button>
+        </div>
+
+        <h3>非同期イベント · Outbox から SNS と SQS へ</h3>
+        <div className="map-publisher">
+          <button onClick={() => open("outbox", "relay")}>
+            Outbox / Relay<small>Order・Inventory・Billing</small>
+          </button>
+          <span className="map-edge async">Publish</span>
+          <button onClick={() => open("delivery", "configure")}>
+            SNS · dsl-events<small>event_type で購読先を選択</small>
+          </button>
+        </div>
+        <ul className="map-fanout" aria-label="SNS の SQS 購読先">
+          {subscribers.map(([queue, consumer, events, topic, name]) => (
+            <li key={queue}>
+              <small>{events}</small>
+              <button onClick={() => open(topic, name)}>
+                {queue}<small>{consumer}</small>
+              </button>
+            </li>
+          ))}
+        </ul>
+
+        <h3>請求ファイル · S3 の作成通知</h3>
+        <div className="map-publisher">
+          <button onClick={() => open("billing", "put_once")}>Billing</button>
+          <span className="map-edge">PDF / CSV</span>
+          <div className="map-client">S3</div>
+          <span className="map-edge async">SQS · file-events</span>
+          <button onClick={() => open("file", "record_events")}>
+            File<small>files DB</small>
+          </button>
+        </div>
+      </div>
+    </Frame>
+  );
+}
+
+function Reader({
+  selection,
+  open,
+}: {
+  selection: { topic: Topic; name: string };
+  open: OpenSource;
+}) {
   const [sources, setSources] = useState<Record<string, Snippet>>({});
   const [error, setError] = useState("");
-  const [topic, setTopic] = useState(topics[0]);
-  const [name, setName] = useState(topic.functions[0]);
+  const { topic, name } = selection;
+  const lesson = topics[topic];
   const snippet = sources[name];
   useEffect(() => {
     api<Record<string, Snippet>>("/api/lab/sources")
@@ -77,34 +181,37 @@ function Reader() {
   return (
     <Frame title="実装を読む">
       <div className="topics">
-        {topics.map((item) => (
+        {(Object.keys(topics) as Topic[]).map((key) => (
           <button
-            key={item.title}
-            aria-pressed={item === topic}
-            onClick={() => {
-              setTopic(item);
-              setName(item.functions[0]);
-            }}
+            key={key}
+            aria-pressed={key === topic}
+            onClick={() => open(key)}
           >
-            {item.title}
+            {topics[key].title}
           </button>
         ))}
       </div>
-      <h3>{topic.question}</h3>
-      <p>{topic.guide}</p>
+      <h3>{lesson.question}</h3>
+      <dl className="source-guide">
+        <dt>トランザクション境界</dt>
+        <dd>{lesson.transaction}</dd>
+        <dt>メッセージ・RPC</dt>
+        <dd>{lesson.message}</dd>
+      </dl>
       <div className="actions">
-        {topic.functions.map((fn) => (
+        {lesson.functions.map((fn) => (
           <button
             className="mono"
             key={fn}
             aria-pressed={fn === name}
-            onClick={() => setName(fn)}
+            onClick={() => open(topic, fn)}
           >
             {fn}
           </button>
         ))}
       </div>
       {error && <p role="alert">{error}</p>}
+      {!error && !snippet && <p role="status">ソースを読み込み中</p>}
       {snippet && (
         <div className="source">
           <code>
@@ -245,6 +352,11 @@ function OrderTrace({
 }
 
 export function ArchitectureLab() {
+  const [selection, setSelection] = useState<{ topic: Topic; name: string }>({
+    topic: "order",
+    name: topics.order.functions[0],
+  });
+  const reader = useRef<HTMLDivElement>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [sku, setSku] = useState("");
@@ -255,6 +367,17 @@ export function ArchitectureLab() {
   const [readError, setReadError] = useState("");
   const [feedback, setFeedback] = useState("");
 
+  function openSource(topic: Topic, name = topics[topic].functions[0]) {
+    setSelection({ topic, name });
+  }
+
+  function openFromMap(topic: Topic, name?: string) {
+    openSource(topic, name);
+    reader.current?.focus();
+    reader.current?.scrollIntoView({ block: "start" });
+  }
+
+  // 商品一覧と注文一覧は別々の HTTP API。選択肢をまとめて用意するため並行して取得する。
   async function loadOptions(preferredId?: string) {
     const [items, history] = await Promise.all([
       api<Product[]>("/api/products"),
@@ -285,6 +408,8 @@ export function ArchitectureLab() {
     if (!id || busy) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
+    // 注文受付後も Worker の処理は進む。選択中の注文を定期取得し、原本・取込履歴・通知の変化を表示する。
+    // この画面の更新は HTTP のポーリング。注文・請求・通知画面では WebSocket も使う。
     async function refresh() {
       try {
         const next = await api<Inspection>("/api/lab/orders/" + id);
@@ -317,6 +442,8 @@ export function ArchitectureLab() {
   }
 
   function create() {
+    // 先に ID を決めると、応答がエラーでも処理途中で保存された注文を同じ ID で探せる。
+    // manual_projection は読取モデルへの反映を手動にする指定。請求や通知は通常どおり進む。
     const orderId = "learn-" + crypto.randomUUID();
     void run(async () => {
       try {
@@ -336,6 +463,7 @@ export function ArchitectureLab() {
     });
   }
 
+  // この操作は注文 ID と受信済みのイベント ID を送る。バックエンドが保存済みのデータを読み、ビューを更新する。
   function apply(event: OrderEvent) {
     void run(async () => {
       const result = await api<Order>(
@@ -365,6 +493,10 @@ export function ArchitectureLab() {
 
   return (
     <div className="architecture">
+      <ArchitectureMap open={openFromMap} />
+      <div ref={reader} tabIndex={-1} aria-label="実装を読む">
+        <Reader selection={selection} open={openSource} />
+      </div>
       <Frame title="イベント駆動と CQRS を試す">
         <p>
           商品を1点注文して、請求と通知が進む間に書込モデルと読取モデルを比べます。演習注文の投影は手動です。
@@ -423,22 +555,19 @@ export function ArchitectureLab() {
         </label>
         {error && <p role="alert">{error}</p>}
       </Frame>
-      <div className={id ? "workbench" : undefined}>
-        {id && (
-          <Frame title="注文の追跡 · 自動更新">
-            {readError && <p role="alert">更新失敗　{readError}</p>}
-            {feedback && (
-              <p className="hint" role="status">
-                {feedback}
-              </p>
-            )}
-            {state?.original.id === id && (
-              <OrderTrace state={state} busy={busy} apply={apply} />
-            )}
-          </Frame>
-        )}
-        <Reader />
-      </div>
+      {id && (
+        <Frame title="注文の追跡 · 自動更新">
+          {readError && <p role="alert">更新失敗　{readError}</p>}
+          {feedback && (
+            <p className="hint" role="status">
+              {feedback}
+            </p>
+          )}
+          {state?.original.id === id && (
+            <OrderTrace state={state} busy={busy} apply={apply} />
+          )}
+        </Frame>
+      )}
     </div>
   );
 }

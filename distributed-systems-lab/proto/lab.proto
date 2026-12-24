@@ -1,14 +1,16 @@
 syntax = "proto3";
 package lab.v1;
+// gRPC のクライアントとサーバーが共有する契約。message は送受信するデータの型、service は呼び出せる操作を表す。
+// 各フィールドの数字は通信時の識別番号。この定義から Python のメッセージ型と Stub を生成する。
 message Empty {}
 message Key { string id = 1; }
 message Keys { repeated string ids = 1; }
 message Product { string sku = 1; string name = 2; int32 stock = 3; }
 message Products { repeated Product items = 1; }
 message Stock { string sku = 1; int32 stock = 2; }
-message Reservation { string order_id = 1; string sku = 2; int32 quantity = 3; }
+message Reservation { string order_id = 1; string sku = 2; int32 quantity = 3; uint32 lab_delay_ms = 4; }
 message Count { int32 count = 1; }
-message NewOrder { string id = 1; string sku = 2; int32 quantity = 3; string delivery = 4; string saga = 5; bool manual_projection = 6; }
+message NewOrder { string id = 1; string sku = 2; int32 quantity = 3; string delivery = 4; string saga = 5; bool manual_projection = 6; uint32 lab_delay_ms = 7; }
 message Order { string id = 1; string sku = 2; int32 quantity = 3; string status = 4; int32 version = 5; string saga = 6; }
 message Orders { repeated Order items = 1; }
 message ProjectionStep { string order_id = 1; string event_id = 2; }
@@ -51,12 +53,14 @@ service Inventory {
  rpc Replace(Product) returns (Product);
  rpc SetStock(Stock) returns (Product);
  rpc Delete(Key) returns (Empty);
+ // Order が引当を依頼する同期 RPC。注文 ID・SKU・数量を受け取り、引当後の商品を返す。
  rpc Reserve(Reservation) returns (Product);
  rpc Release(Key) returns (Empty);
  rpc ImportStock(stream Stock) returns (Count);
  rpc StockSession(stream Key) returns (stream Product);
 }
 service OrderService {
+ // BFF から注文を受け付ける RPC。引当は Order が Inventory に依頼し、受付結果を BFF に返す。
  rpc Create(NewOrder) returns (Order);
  rpc Get(Key) returns (Order);
  rpc List(Empty) returns (Orders);

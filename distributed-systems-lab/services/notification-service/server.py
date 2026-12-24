@@ -10,6 +10,8 @@ from shared.store import engine, lock, sql
 
 
 def notify(message):
+    # notification キューで受けたイベントを履歴にする。連番はこの DB で保存した順で、Order の状態の版とは別。
+    # 複数の Outbox から届くため、請求完了の通知が請求開始の通知より先に記録されることもある。
     with engine().begin() as db:
         # カーソル値を commit 順に採番し、再接続するクライアントの取りこぼしを防ぐ。
         lock(db, "notice-sequence")
@@ -39,6 +41,7 @@ class Notification:
             ).mappings()
             return p.Notices(items=[p.Notice(**row) for row in rows])
 
+    # 通知の連番をカーソルにして、それより後に保存された行を gRPC ストリームで順に BFF に渡す。
     def Watch(self, r: p.Count, c: grpc.ServicerContext) -> Iterator[p.Notice]:
         cursor = r.count
         while c.is_active():

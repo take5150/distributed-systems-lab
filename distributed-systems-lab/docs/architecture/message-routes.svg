@@ -1,0 +1,283 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1140" viewBox="0 0 1440 1140" role="img" aria-labelledby="title desc">
+<title id="title">イベント別のメッセージ配送図</title>
+<desc id="desc">各行の発行元から SNS dsl-events を通り、丸印の列の SQS キューへ配送。列見出しに消費者と処理を記載。下段は S3 通知、FIFO、DLQ の経路。</desc>
+<style>text{font-family:"Noto Sans JP","Yu Gothic",Meiryo,sans-serif} .code{font-family:Consolas,"Liberation Mono",monospace}</style>
+<rect x="0" y="0" width="1440" height="1140" rx="0" fill="#f4f7fb"/>
+<text x="32" y="52" font-size="32" fill="#142f47" font-weight="700" text-anchor="start" class="label">イベント別のメッセージ配送図</text>
+<text x="1408" y="50" font-size="18" fill="#006e68" font-weight="700" text-anchor="end" class="label">●  配送先のキュー　　横に並ぶ ● はそれぞれ独立して受信</text>
+<rect x="32" y="80" width="1376" height="124" rx="12" fill="white"/>
+<text x="100" y="148" font-size="19" fill="#142f47" font-weight="700" text-anchor="middle" class="label">発行元</text>
+<text x="240" y="148" font-size="19" fill="#142f47" font-weight="700" text-anchor="middle" class="label">処理</text>
+<text x="426" y="148" font-size="19" fill="#142f47" font-weight="700" text-anchor="middle" class="label">event_type</text>
+<rect x="548" y="80" width="140" height="124" rx="10" fill="#6341a2"/>
+<text x="618" y="128" font-size="16" fill="white" font-weight="600" text-anchor="middle" class="label">SNS トピック</text>
+<text x="618" y="163" font-size="20" fill="white" font-weight="700" text-anchor="middle" class="code">dsl-events</text>
+<rect x="691" y="80" width="138" height="124" rx="9" fill="#deefef"/>
+<rect x="691" y="80" width="138" height="53" rx="8" fill="#006e68"/>
+<text x="760" y="99" font-size="13" fill="white" font-weight="600" text-anchor="middle" class="label">SQS</text>
+<text x="760" y="121" font-size="15" fill="white" font-weight="700" text-anchor="middle" class="code">billing</text>
+<text x="760" y="161" font-size="18" fill="#142f47" font-weight="700" text-anchor="middle" class="label">Billing</text>
+<text x="760" y="187" font-size="15" fill="#49637a" font-weight="400" text-anchor="middle" class="label">請求書を生成</text>
+<rect x="835" y="80" width="138" height="124" rx="9" fill="#deefef"/>
+<rect x="835" y="80" width="138" height="53" rx="8" fill="#006e68"/>
+<text x="904" y="99" font-size="13" fill="white" font-weight="600" text-anchor="middle" class="label">SQS</text>
+<text x="904" y="121" font-size="15" fill="white" font-weight="700" text-anchor="middle" class="code">order-results</text>
+<text x="904" y="161" font-size="18" fill="#142f47" font-weight="700" text-anchor="middle" class="label">Order</text>
+<text x="904" y="187" font-size="15" fill="#49637a" font-weight="400" text-anchor="middle" class="label">注文状態を更新</text>
+<rect x="979" y="80" width="138" height="124" rx="9" fill="#deefef"/>
+<rect x="979" y="80" width="138" height="53" rx="8" fill="#006e68"/>
+<text x="1048" y="99" font-size="13" fill="white" font-weight="600" text-anchor="middle" class="label">SQS</text>
+<text x="1048" y="121" font-size="15" fill="white" font-weight="700" text-anchor="middle" class="code">inventory-saga</text>
+<text x="1048" y="161" font-size="18" fill="#142f47" font-weight="700" text-anchor="middle" class="label">Inventory</text>
+<text x="1048" y="187" font-size="15" fill="#49637a" font-weight="400" text-anchor="middle" class="label">引当を確定・解除</text>
+<rect x="1123" y="80" width="138" height="124" rx="9" fill="#deefef"/>
+<rect x="1123" y="80" width="138" height="53" rx="8" fill="#006e68"/>
+<text x="1192" y="99" font-size="13" fill="white" font-weight="600" text-anchor="middle" class="label">SQS</text>
+<text x="1192" y="121" font-size="15" fill="white" font-weight="700" text-anchor="middle" class="code">order-view</text>
+<text x="1192" y="161" font-size="18" fill="#142f47" font-weight="700" text-anchor="middle" class="label">Order</text>
+<text x="1192" y="187" font-size="15" fill="#49637a" font-weight="400" text-anchor="middle" class="label">一覧に投影</text>
+<rect x="1267" y="80" width="138" height="124" rx="9" fill="#deefef"/>
+<rect x="1267" y="80" width="138" height="53" rx="8" fill="#006e68"/>
+<text x="1336" y="99" font-size="13" fill="white" font-weight="600" text-anchor="middle" class="label">SQS</text>
+<text x="1336" y="121" font-size="15" fill="white" font-weight="700" text-anchor="middle" class="code">notification</text>
+<text x="1336" y="161" font-size="18" fill="#142f47" font-weight="700" text-anchor="middle" class="label">Notification</text>
+<text x="1336" y="187" font-size="15" fill="#49637a" font-weight="400" text-anchor="middle" class="label">通知履歴を保存</text>
+<g id="order.created"><title>order.created → billing, order-view, notification</title>
+<rect x="170" y="210" width="1238" height="40" rx="0" fill="white"/>
+<rect x="548" y="210" width="140" height="40" rx="0" fill="#ede7fb"/>
+<text x="240" y="236" font-size="16" fill="#142f47" font-weight="400" text-anchor="middle" class="label">注文受付</text>
+<text x="312" y="236" font-size="18" fill="#142f47" font-weight="600" text-anchor="start" class="code">order.created</text>
+<path d="M521 230h31" stroke="#6341a2" stroke-width="2"/><path d="M560 230l-10 -6v12Z" fill="#6341a2"/>
+<text x="618" y="236" font-size="16" fill="#6341a2" font-weight="600" text-anchor="middle" class="code">dsl-events</text>
+<path d="M675 230h46" stroke="#006e68" stroke-width="2"/><path d="M729 230l-10 -6v12Z" fill="#006e68"/>
+<circle cx="760" cy="230" r="10" fill="#006e68"/>
+<rect x="898" y="229" width="12" height="2" rx="0" fill="#bdcad7"/>
+<rect x="1042" y="229" width="12" height="2" rx="0" fill="#bdcad7"/>
+<circle cx="1192" cy="230" r="10" fill="#006e68"/>
+<circle cx="1336" cy="230" r="10" fill="#006e68"/>
+</g>
+<g id="order.billing"><title>order.billing → order-view, notification</title>
+<rect x="170" y="252" width="1238" height="40" rx="0" fill="#eaf0f6"/>
+<rect x="548" y="252" width="140" height="40" rx="0" fill="#ede7fb"/>
+<text x="240" y="278" font-size="16" fill="#142f47" font-weight="400" text-anchor="middle" class="label">請求開始</text>
+<text x="312" y="278" font-size="18" fill="#142f47" font-weight="600" text-anchor="start" class="code">order.billing</text>
+<path d="M521 272h31" stroke="#6341a2" stroke-width="2"/><path d="M560 272l-10 -6v12Z" fill="#6341a2"/>
+<text x="618" y="278" font-size="16" fill="#6341a2" font-weight="600" text-anchor="middle" class="code">dsl-events</text>
+<path d="M675 272h46" stroke="#006e68" stroke-width="2"/><path d="M729 272l-10 -6v12Z" fill="#006e68"/>
+<rect x="754" y="271" width="12" height="2" rx="0" fill="#bdcad7"/>
+<rect x="898" y="271" width="12" height="2" rx="0" fill="#bdcad7"/>
+<rect x="1042" y="271" width="12" height="2" rx="0" fill="#bdcad7"/>
+<circle cx="1192" cy="272" r="10" fill="#006e68"/>
+<circle cx="1336" cy="272" r="10" fill="#006e68"/>
+</g>
+<g id="order.completed"><title>order.completed → order-view, notification</title>
+<rect x="170" y="294" width="1238" height="40" rx="0" fill="white"/>
+<rect x="548" y="294" width="140" height="40" rx="0" fill="#ede7fb"/>
+<text x="240" y="320" font-size="16" fill="#142f47" font-weight="400" text-anchor="middle" class="label">注文完了</text>
+<text x="312" y="320" font-size="18" fill="#142f47" font-weight="600" text-anchor="start" class="code">order.completed</text>
+<path d="M521 314h31" stroke="#6341a2" stroke-width="2"/><path d="M560 314l-10 -6v12Z" fill="#6341a2"/>
+<text x="618" y="320" font-size="16" fill="#6341a2" font-weight="600" text-anchor="middle" class="code">dsl-events</text>
+<path d="M675 314h46" stroke="#006e68" stroke-width="2"/><path d="M729 314l-10 -6v12Z" fill="#006e68"/>
+<rect x="754" y="313" width="12" height="2" rx="0" fill="#bdcad7"/>
+<rect x="898" y="313" width="12" height="2" rx="0" fill="#bdcad7"/>
+<rect x="1042" y="313" width="12" height="2" rx="0" fill="#bdcad7"/>
+<circle cx="1192" cy="314" r="10" fill="#006e68"/>
+<circle cx="1336" cy="314" r="10" fill="#006e68"/>
+</g>
+<g id="order.rejected"><title>order.rejected → order-view, notification</title>
+<rect x="170" y="336" width="1238" height="40" rx="0" fill="#eaf0f6"/>
+<rect x="548" y="336" width="140" height="40" rx="0" fill="#ede7fb"/>
+<text x="240" y="362" font-size="16" fill="#142f47" font-weight="400" text-anchor="middle" class="label">注文拒否</text>
+<text x="312" y="362" font-size="18" fill="#142f47" font-weight="600" text-anchor="start" class="code">order.rejected</text>
+<path d="M521 356h31" stroke="#6341a2" stroke-width="2"/><path d="M560 356l-10 -6v12Z" fill="#6341a2"/>
+<text x="618" y="362" font-size="16" fill="#6341a2" font-weight="600" text-anchor="middle" class="code">dsl-events</text>
+<path d="M675 356h46" stroke="#006e68" stroke-width="2"/><path d="M729 356l-10 -6v12Z" fill="#006e68"/>
+<rect x="754" y="355" width="12" height="2" rx="0" fill="#bdcad7"/>
+<rect x="898" y="355" width="12" height="2" rx="0" fill="#bdcad7"/>
+<rect x="1042" y="355" width="12" height="2" rx="0" fill="#bdcad7"/>
+<circle cx="1192" cy="356" r="10" fill="#006e68"/>
+<circle cx="1336" cy="356" r="10" fill="#006e68"/>
+</g>
+<g id="order.cancelling"><title>order.cancelling → order-view, notification</title>
+<rect x="170" y="378" width="1238" height="40" rx="0" fill="white"/>
+<rect x="548" y="378" width="140" height="40" rx="0" fill="#ede7fb"/>
+<text x="240" y="404" font-size="16" fill="#142f47" font-weight="400" text-anchor="middle" class="label">取消開始</text>
+<text x="312" y="404" font-size="18" fill="#142f47" font-weight="600" text-anchor="start" class="code">order.cancelling</text>
+<path d="M521 398h31" stroke="#6341a2" stroke-width="2"/><path d="M560 398l-10 -6v12Z" fill="#6341a2"/>
+<text x="618" y="404" font-size="16" fill="#6341a2" font-weight="600" text-anchor="middle" class="code">dsl-events</text>
+<path d="M675 398h46" stroke="#006e68" stroke-width="2"/><path d="M729 398l-10 -6v12Z" fill="#006e68"/>
+<rect x="754" y="397" width="12" height="2" rx="0" fill="#bdcad7"/>
+<rect x="898" y="397" width="12" height="2" rx="0" fill="#bdcad7"/>
+<rect x="1042" y="397" width="12" height="2" rx="0" fill="#bdcad7"/>
+<circle cx="1192" cy="398" r="10" fill="#006e68"/>
+<circle cx="1336" cy="398" r="10" fill="#006e68"/>
+</g>
+<g id="order.cancelled"><title>order.cancelled → order-view, notification</title>
+<rect x="170" y="420" width="1238" height="40" rx="0" fill="#eaf0f6"/>
+<rect x="548" y="420" width="140" height="40" rx="0" fill="#ede7fb"/>
+<text x="240" y="446" font-size="16" fill="#142f47" font-weight="400" text-anchor="middle" class="label">取消完了</text>
+<text x="312" y="446" font-size="18" fill="#142f47" font-weight="600" text-anchor="start" class="code">order.cancelled</text>
+<path d="M521 440h31" stroke="#6341a2" stroke-width="2"/><path d="M560 440l-10 -6v12Z" fill="#6341a2"/>
+<text x="618" y="446" font-size="16" fill="#6341a2" font-weight="600" text-anchor="middle" class="code">dsl-events</text>
+<path d="M675 440h46" stroke="#006e68" stroke-width="2"/><path d="M729 440l-10 -6v12Z" fill="#006e68"/>
+<rect x="754" y="439" width="12" height="2" rx="0" fill="#bdcad7"/>
+<rect x="898" y="439" width="12" height="2" rx="0" fill="#bdcad7"/>
+<rect x="1042" y="439" width="12" height="2" rx="0" fill="#bdcad7"/>
+<circle cx="1192" cy="440" r="10" fill="#006e68"/>
+<circle cx="1336" cy="440" r="10" fill="#006e68"/>
+</g>
+<g id="order.compensating"><title>order.compensating → order-view, notification</title>
+<rect x="170" y="462" width="1238" height="40" rx="0" fill="white"/>
+<rect x="548" y="462" width="140" height="40" rx="0" fill="#ede7fb"/>
+<text x="240" y="488" font-size="16" fill="#142f47" font-weight="400" text-anchor="middle" class="label">補償開始</text>
+<text x="312" y="488" font-size="18" fill="#142f47" font-weight="600" text-anchor="start" class="code">order.compensating</text>
+<path d="M521 482h31" stroke="#6341a2" stroke-width="2"/><path d="M560 482l-10 -6v12Z" fill="#6341a2"/>
+<text x="618" y="488" font-size="16" fill="#6341a2" font-weight="600" text-anchor="middle" class="code">dsl-events</text>
+<path d="M675 482h46" stroke="#006e68" stroke-width="2"/><path d="M729 482l-10 -6v12Z" fill="#006e68"/>
+<rect x="754" y="481" width="12" height="2" rx="0" fill="#bdcad7"/>
+<rect x="898" y="481" width="12" height="2" rx="0" fill="#bdcad7"/>
+<rect x="1042" y="481" width="12" height="2" rx="0" fill="#bdcad7"/>
+<circle cx="1192" cy="482" r="10" fill="#006e68"/>
+<circle cx="1336" cy="482" r="10" fill="#006e68"/>
+</g>
+<g id="order.compensated"><title>order.compensated → order-view, notification</title>
+<rect x="170" y="504" width="1238" height="40" rx="0" fill="#eaf0f6"/>
+<rect x="548" y="504" width="140" height="40" rx="0" fill="#ede7fb"/>
+<text x="240" y="530" font-size="16" fill="#142f47" font-weight="400" text-anchor="middle" class="label">補償完了</text>
+<text x="312" y="530" font-size="18" fill="#142f47" font-weight="600" text-anchor="start" class="code">order.compensated</text>
+<path d="M521 524h31" stroke="#6341a2" stroke-width="2"/><path d="M560 524l-10 -6v12Z" fill="#6341a2"/>
+<text x="618" y="530" font-size="16" fill="#6341a2" font-weight="600" text-anchor="middle" class="code">dsl-events</text>
+<path d="M675 524h46" stroke="#006e68" stroke-width="2"/><path d="M729 524l-10 -6v12Z" fill="#006e68"/>
+<rect x="754" y="523" width="12" height="2" rx="0" fill="#bdcad7"/>
+<rect x="898" y="523" width="12" height="2" rx="0" fill="#bdcad7"/>
+<rect x="1042" y="523" width="12" height="2" rx="0" fill="#bdcad7"/>
+<circle cx="1192" cy="524" r="10" fill="#006e68"/>
+<circle cx="1336" cy="524" r="10" fill="#006e68"/>
+</g>
+<g id="billing.completed"><title>billing.completed → order-results, inventory-saga, notification</title>
+<rect x="170" y="546" width="1238" height="40" rx="0" fill="white"/>
+<rect x="548" y="546" width="140" height="40" rx="0" fill="#ede7fb"/>
+<text x="240" y="572" font-size="16" fill="#142f47" font-weight="400" text-anchor="middle" class="label">請求成功</text>
+<text x="312" y="572" font-size="18" fill="#142f47" font-weight="600" text-anchor="start" class="code">billing.completed</text>
+<path d="M521 566h31" stroke="#6341a2" stroke-width="2"/><path d="M560 566l-10 -6v12Z" fill="#6341a2"/>
+<text x="618" y="572" font-size="16" fill="#6341a2" font-weight="600" text-anchor="middle" class="code">dsl-events</text>
+<path d="M675 566h46" stroke="#006e68" stroke-width="2"/><path d="M729 566l-10 -6v12Z" fill="#006e68"/>
+<rect x="754" y="565" width="12" height="2" rx="0" fill="#bdcad7"/>
+<circle cx="904" cy="566" r="10" fill="#006e68"/>
+<circle cx="1048" cy="566" r="10" fill="#006e68"/>
+<rect x="1186" y="565" width="12" height="2" rx="0" fill="#bdcad7"/>
+<circle cx="1336" cy="566" r="10" fill="#006e68"/>
+</g>
+<g id="billing.failed"><title>billing.failed → order-results, inventory-saga, notification</title>
+<rect x="170" y="588" width="1238" height="40" rx="0" fill="#eaf0f6"/>
+<rect x="548" y="588" width="140" height="40" rx="0" fill="#ede7fb"/>
+<text x="240" y="614" font-size="16" fill="#142f47" font-weight="400" text-anchor="middle" class="label">請求失敗</text>
+<text x="312" y="614" font-size="18" fill="#142f47" font-weight="600" text-anchor="start" class="code">billing.failed</text>
+<path d="M521 608h31" stroke="#6341a2" stroke-width="2"/><path d="M560 608l-10 -6v12Z" fill="#6341a2"/>
+<text x="618" y="614" font-size="16" fill="#6341a2" font-weight="600" text-anchor="middle" class="code">dsl-events</text>
+<path d="M675 608h46" stroke="#006e68" stroke-width="2"/><path d="M729 608l-10 -6v12Z" fill="#006e68"/>
+<rect x="754" y="607" width="12" height="2" rx="0" fill="#bdcad7"/>
+<circle cx="904" cy="608" r="10" fill="#006e68"/>
+<circle cx="1048" cy="608" r="10" fill="#006e68"/>
+<rect x="1186" y="607" width="12" height="2" rx="0" fill="#bdcad7"/>
+<circle cx="1336" cy="608" r="10" fill="#006e68"/>
+</g>
+<g id="inventory.reserved"><title>inventory.reserved → notification</title>
+<rect x="170" y="630" width="1238" height="40" rx="0" fill="white"/>
+<rect x="548" y="630" width="140" height="40" rx="0" fill="#ede7fb"/>
+<text x="240" y="656" font-size="16" fill="#142f47" font-weight="400" text-anchor="middle" class="label">在庫引当</text>
+<text x="312" y="656" font-size="18" fill="#142f47" font-weight="600" text-anchor="start" class="code">inventory.reserved</text>
+<path d="M521 650h31" stroke="#6341a2" stroke-width="2"/><path d="M560 650l-10 -6v12Z" fill="#6341a2"/>
+<text x="618" y="656" font-size="16" fill="#6341a2" font-weight="600" text-anchor="middle" class="code">dsl-events</text>
+<path d="M675 650h46" stroke="#006e68" stroke-width="2"/><path d="M729 650l-10 -6v12Z" fill="#006e68"/>
+<rect x="754" y="649" width="12" height="2" rx="0" fill="#bdcad7"/>
+<rect x="898" y="649" width="12" height="2" rx="0" fill="#bdcad7"/>
+<rect x="1042" y="649" width="12" height="2" rx="0" fill="#bdcad7"/>
+<rect x="1186" y="649" width="12" height="2" rx="0" fill="#bdcad7"/>
+<circle cx="1336" cy="650" r="10" fill="#006e68"/>
+</g>
+<g id="inventory.released"><title>inventory.released → order-results, notification</title>
+<rect x="170" y="672" width="1238" height="40" rx="0" fill="#eaf0f6"/>
+<rect x="548" y="672" width="140" height="40" rx="0" fill="#ede7fb"/>
+<text x="240" y="698" font-size="16" fill="#142f47" font-weight="400" text-anchor="middle" class="label">引当解除</text>
+<text x="312" y="698" font-size="18" fill="#142f47" font-weight="600" text-anchor="start" class="code">inventory.released</text>
+<path d="M521 692h31" stroke="#6341a2" stroke-width="2"/><path d="M560 692l-10 -6v12Z" fill="#6341a2"/>
+<text x="618" y="698" font-size="16" fill="#6341a2" font-weight="600" text-anchor="middle" class="code">dsl-events</text>
+<path d="M675 692h46" stroke="#006e68" stroke-width="2"/><path d="M729 692l-10 -6v12Z" fill="#006e68"/>
+<rect x="754" y="691" width="12" height="2" rx="0" fill="#bdcad7"/>
+<circle cx="904" cy="692" r="10" fill="#006e68"/>
+<rect x="1042" y="691" width="12" height="2" rx="0" fill="#bdcad7"/>
+<rect x="1186" y="691" width="12" height="2" rx="0" fill="#bdcad7"/>
+<circle cx="1336" cy="692" r="10" fill="#006e68"/>
+</g>
+<g id="inventory.changed"><title>inventory.changed → 購読なし</title>
+<rect x="170" y="714" width="1238" height="40" rx="0" fill="white"/>
+<rect x="548" y="714" width="140" height="40" rx="0" fill="#ede7fb"/>
+<text x="240" y="740" font-size="16" fill="#142f47" font-weight="400" text-anchor="middle" class="label">商品登録・更新</text>
+<text x="312" y="740" font-size="18" fill="#142f47" font-weight="600" text-anchor="start" class="code">inventory.changed</text>
+<path d="M521 734h31" stroke="#6341a2" stroke-width="2"/><path d="M560 734l-10 -6v12Z" fill="#6341a2"/>
+<text x="618" y="740" font-size="16" fill="#6341a2" font-weight="600" text-anchor="middle" class="code">dsl-events</text>
+<text x="760" y="740" font-size="16" fill="#975511" font-weight="700" text-anchor="middle" class="label">購読なし</text>
+</g>
+<g id="inventory.deleted"><title>inventory.deleted → 購読なし</title>
+<rect x="170" y="756" width="1238" height="40" rx="0" fill="#eaf0f6"/>
+<rect x="548" y="756" width="140" height="40" rx="0" fill="#ede7fb"/>
+<text x="240" y="782" font-size="16" fill="#142f47" font-weight="400" text-anchor="middle" class="label">商品削除</text>
+<text x="312" y="782" font-size="18" fill="#142f47" font-weight="600" text-anchor="start" class="code">inventory.deleted</text>
+<path d="M521 776h31" stroke="#6341a2" stroke-width="2"/><path d="M560 776l-10 -6v12Z" fill="#6341a2"/>
+<text x="618" y="782" font-size="16" fill="#6341a2" font-weight="600" text-anchor="middle" class="code">dsl-events</text>
+<text x="760" y="782" font-size="16" fill="#975511" font-weight="700" text-anchor="middle" class="label">購読なし</text>
+</g>
+<rect x="32" y="210" width="134" height="334" rx="9" fill="#142f47"/>
+<text x="99" y="383" font-size="20" fill="white" font-weight="700" text-anchor="middle" class="label">Order</text>
+<rect x="32" y="546" width="134" height="82" rx="9" fill="#245d94"/>
+<text x="99" y="593" font-size="20" fill="white" font-weight="700" text-anchor="middle" class="label">Billing</text>
+<rect x="32" y="630" width="134" height="166" rx="9" fill="#885322"/>
+<text x="99" y="719" font-size="20" fill="white" font-weight="700" text-anchor="middle" class="label">Inventory</text>
+<text x="32" y="836" font-size="24" fill="#142f47" font-weight="700" text-anchor="start" class="label">SNS を経由しない配送</text>
+<rect x="32" y="856" width="314" height="78" rx="10" fill="white"/>
+<text x="189" y="887" font-size="19" fill="#142f47" font-weight="700" text-anchor="middle" class="label">Billing ／ File</text>
+<text x="189" y="914" font-size="16" fill="#49637a" font-weight="400" text-anchor="middle" class="label">請求 PDF・CSV ／ アップロード</text>
+<path d="M351 895h22" stroke="#49637a" stroke-width="2"/><path d="M381 895l-10 -6v12Z" fill="#49637a"/>
+<rect x="386" y="856" width="314" height="78" rx="10" fill="white"/>
+<text x="543" y="887" font-size="19" fill="#142f47" font-weight="700" text-anchor="middle" class="label">S3  dsl-invoices</text>
+<text x="543" y="914" font-size="16" fill="#49637a" font-weight="400" text-anchor="middle" class="label">s3:ObjectCreated:*</text>
+<path d="M705 895h22" stroke="#49637a" stroke-width="2"/><path d="M735 895l-10 -6v12Z" fill="#49637a"/>
+<rect x="740" y="856" width="314" height="78" rx="10" fill="#deefef"/>
+<text x="897" y="887" font-size="19" fill="#142f47" font-weight="700" text-anchor="middle" class="label">SQS  file-events</text>
+<text x="897" y="914" font-size="16" fill="#49637a" font-weight="400" text-anchor="middle" class="label">オブジェクト作成通知</text>
+<path d="M1059 895h22" stroke="#49637a" stroke-width="2"/><path d="M1089 895l-10 -6v12Z" fill="#49637a"/>
+<rect x="1094" y="856" width="314" height="78" rx="10" fill="white"/>
+<text x="1251" y="887" font-size="19" fill="#142f47" font-weight="700" text-anchor="middle" class="label">File</text>
+<text x="1251" y="914" font-size="16" fill="#49637a" font-weight="400" text-anchor="middle" class="label">ファイル履歴を保存</text>
+<rect x="32" y="947" width="314" height="78" rx="10" fill="white"/>
+<text x="189" y="978" font-size="19" fill="#142f47" font-weight="700" text-anchor="middle" class="label">演習者</text>
+<text x="189" y="1005" font-size="16" fill="#49637a" font-weight="400" text-anchor="middle" class="label">API Gateway から送信</text>
+<path d="M351 986h22" stroke="#49637a" stroke-width="2"/><path d="M381 986l-10 -6v12Z" fill="#49637a"/>
+<rect x="386" y="947" width="314" height="78" rx="10" fill="#deefef"/>
+<text x="543" y="978" font-size="19" fill="#142f47" font-weight="700" text-anchor="middle" class="label">SQS  lab.fifo</text>
+<text x="543" y="1005" font-size="16" fill="#49637a" font-weight="400" text-anchor="middle" class="label">グループ内の順序を保持</text>
+<path d="M705 986h22" stroke="#49637a" stroke-width="2"/><path d="M735 986l-10 -6v12Z" fill="#49637a"/>
+<rect x="740" y="947" width="314" height="78" rx="10" fill="white"/>
+<text x="897" y="978" font-size="19" fill="#142f47" font-weight="700" text-anchor="middle" class="label">API Gateway</text>
+<text x="897" y="1005" font-size="16" fill="#49637a" font-weight="400" text-anchor="middle" class="label">手動で受信・削除</text>
+<path d="M1059 986h22" stroke="#49637a" stroke-width="2"/><path d="M1089 986l-10 -6v12Z" fill="#49637a"/>
+<rect x="1094" y="947" width="314" height="78" rx="10" fill="white"/>
+<text x="1251" y="978" font-size="19" fill="#142f47" font-weight="700" text-anchor="middle" class="label">演習者</text>
+<text x="1251" y="1005" font-size="16" fill="#49637a" font-weight="400" text-anchor="middle" class="label">受信内容を確認</text>
+<rect x="32" y="1038" width="314" height="78" rx="10" fill="white"/>
+<text x="189" y="1069" font-size="19" fill="#142f47" font-weight="700" text-anchor="middle" class="label">各 SQS キュー</text>
+<text x="189" y="1096" font-size="16" fill="#49637a" font-weight="400" text-anchor="middle" class="label">受信回数の上限は 3 回</text>
+<path d="M351 1077h22" stroke="#49637a" stroke-width="2"/><path d="M381 1077l-10 -6v12Z" fill="#49637a"/>
+<rect x="386" y="1038" width="314" height="78" rx="10" fill="#deefef"/>
+<text x="543" y="1069" font-size="19" fill="#142f47" font-weight="700" text-anchor="middle" class="label">専用 DLQ</text>
+<text x="543" y="1096" font-size="16" fill="#49637a" font-weight="400" text-anchor="middle" class="label">&lt;キュー名&gt;-dlq ／ lab-dlq.fifo</text>
+<path d="M705 1077h22" stroke="#49637a" stroke-width="2"/><path d="M735 1077l-10 -6v12Z" fill="#49637a"/>
+<rect x="740" y="1038" width="314" height="78" rx="10" fill="white"/>
+<text x="897" y="1069" font-size="19" fill="#142f47" font-weight="700" text-anchor="middle" class="label">API Gateway</text>
+<text x="897" y="1096" font-size="16" fill="#49637a" font-weight="400" text-anchor="middle" class="label">手動で再送</text>
+<path d="M1059 1077h22" stroke="#49637a" stroke-width="2"/><path d="M1089 1077l-10 -6v12Z" fill="#49637a"/>
+<rect x="1094" y="1038" width="314" height="78" rx="10" fill="white"/>
+<text x="1251" y="1069" font-size="19" fill="#142f47" font-weight="700" text-anchor="middle" class="label">元の SQS キュー</text>
+<text x="1251" y="1096" font-size="16" fill="#49637a" font-weight="400" text-anchor="middle" class="label">再び受信可能に</text>
+</svg>

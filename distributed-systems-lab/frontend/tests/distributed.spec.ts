@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { test, expect } from "@playwright/test";
 
 test("演習注文の受信と手動投影、実行中のソースを読む", async ({
@@ -10,7 +11,15 @@ test("演習注文の受信と手動投影、実行中のソースを読む", as
   });
   expect(created.status()).toBe(201);
   await page.goto("/");
-  await page.getByRole("button", { name: "設計パターン演習" }).click();
+  await page.getByRole("navigation").getByRole("link", { name: "設計パターン演習" }).click();
+  await page.getByRole("button", { name: "Inventory catalog DB", exact: true }).click();
+  await expect(page.locator(".source")).toContainText("def Reserve(");
+  await page.getByRole("button", { name: /SNS · dsl-events/ }).click();
+  await expect(page.locator(".source")).toContainText("RawMessageDelivery");
+  await page.getByRole("button", { name: /^billing Billing/ }).click();
+  await expect(page.locator(".source")).toContainText("def bill(");
+  await page.getByRole("button", { name: "consume", exact: true }).click();
+  await expect(page.locator(".source")).toContainText("sqs.delete_message(");
   await page.getByLabel("商品", { exact: true }).selectOption(sku);
   await page.getByRole("button", { name: "演習注文を作成" }).click();
   const snapshots = page.locator(".snapshots");
@@ -49,7 +58,7 @@ test("注文・非同期請求・再接続・プロトコル比較", async ({ pa
     ).status(),
   ).toBe(201);
   await page.goto("/");
-  await page.getByRole("button", { name: "注文・請求・通知" }).click();
+  await page.getByRole("navigation").getByRole("link", { name: "注文・請求・通知" }).click();
   await page.getByLabel("商品", { exact: true }).selectOption(sku);
   await page.getByRole("button", { name: "注文を登録" }).click();
   const row = page.getByRole("row").filter({ hasText: sku });
@@ -58,7 +67,7 @@ test("注文・非同期請求・再接続・プロトコル比較", async ({ pa
   await expect(
     page.getByText("invoices/" + id + ".pdf", { exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "通信検証" }).click();
+  await page.getByRole("navigation").getByRole("link", { name: "通信検証" }).click();
   await page.getByLabel("注文 ID").fill(id);
   await page.getByRole("button", { name: "実行", exact: true }).click();
   await expect(page.locator(".result")).toContainText("Protobuf");
@@ -70,22 +79,29 @@ test("注文・非同期請求・再接続・プロトコル比較", async ({ pa
   }).toPass({ timeout: 10000 });
 });
 
-test("S3 アップロード・メタデータ・削除", async ({ page }) => {
-  const name = "web-" + crypto.randomUUID() + ".txt";
+test("S3 アップロード・ダウンロード・メタデータ・削除", async ({ page }) => {
+  const name = "ブラウザ検証 " + crypto.randomUUID() + ".txt";
+  const content = Buffer.from("こんにちは");
   await page.goto("/");
-  await page.getByRole("button", { name: "ファイル管理" }).click();
+  await page.getByRole("navigation").getByRole("link", { name: "ファイル管理" }).click();
   await page
     .locator('input[type="file"]')
     .setInputFiles({
       name,
       mimeType: "text/plain",
-      buffer: Buffer.from("こんにちは"),
+      buffer: content,
     });
   await page.getByRole("button", { name: "アップロード", exact: true }).click();
   const row = page
     .getByRole("row")
     .filter({ hasText: "uploads/" + name })
     .first();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    row.getByRole("link", { name: "ダウンロード" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe(name);
+  expect(await readFile(await download.path())).toEqual(content);
   await row.getByRole("button", { name: "メタデータ" }).click();
   await expect(page.locator(".result")).toContainText("text/plain");
   page.once("dialog", (dialog) => dialog.accept());

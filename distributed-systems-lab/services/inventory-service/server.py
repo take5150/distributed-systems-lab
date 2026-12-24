@@ -103,30 +103,48 @@ class Inventory:
         return p.Empty()
 
     def Reserve(self, r: p.Reservation, c: grpc.ServicerContext) -> p.Product:
+        # r は引当依頼（注文 ID、商品 SKU、数量）、c は gRPC のリクエスト状態。
+        # Order からの再試行でも、同じ注文の在庫を二重に減らさない。
+        # 遅延を再現する設定が有効なら、応答前に 3 秒待つ。
         if enabled("delay"):
             time.sleep(3)
+        elif r.lab_delay_ms:
+            time.sleep(min(r.lab_delay_ms, 2000) / 1000)
+        # 待機中などに呼び出しがキャンセルされたり、期限切れになったりしていないか確認する。
         if not c.is_active():
             raise DomainError(grpc.StatusCode.DEADLINE_EXCEEDED, "引当の期限超過")
+        # 注文を識別でき、引当数量が正の数であることを確認する。
         if not r.order_id or r.quantity <= 0:
             raise DomainError(grpc.StatusCode.INVALID_ARGUMENT, "注文 ID と正の数量が必要です")
+        # db は DB 接続。引当の記録、在庫の減算、イベントの登録をまとめて確定する。
+        # 途中で例外が起きた場合は、これらの変更をまとめて取り消す。
         with engine().begin() as db:
+            # 同じ注文 ID の処理が同時に進まないようロックする。
             lock(db, r.order_id)
+            # item は対象商品。商品行もロックして、同時更新による在庫の食い違いを防ぐ。
+            # 商品が存在しなければ product() がエラーを返す。
             item = product(db, r.sku, True)
+            # prior は同じ注文 ID の過去の引当。なければ None。
+            # mappings() で列名から値を取り出せる形式にし、first() で先頭行を得る。
             prior = (
                 sql(db, "SELECT * FROM reservations WHERE order_id=:id", id=r.order_id)
                 .mappings()
                 .first()
             )
             if prior:
+                # 解放済み・消費済み、または SKU や数量が違う場合は、同じ引当として扱えない。
                 if (
                     prior["released"]
                     or prior["consumed"]
                     or (prior["sku"], prior["quantity"]) != (r.sku, r.quantity)
                 ):
                     raise DomainError(grpc.StatusCode.FAILED_PRECONDITION, "引当内容が一致しません")
+                # 同じ内容の再試行なら在庫を再度減らさず、現在の商品を返す。
                 return item
+            # 新しい引当では、残りの在庫が依頼数量以上あることを確認する。
             if item.stock < r.quantity:
                 raise DomainError(grpc.StatusCode.FAILED_PRECONDITION, "在庫不足")
+            # 注文 ID、SKU、数量を引当として記録する。:id、:sku、:n は SQL のパラメータ。
             sql(
                 db,
                 "INSERT INTO reservations(order_id,sku,quantity) VALUES(:id,:sku,:n)",
@@ -134,10 +152,13 @@ class Inventory:
                 sku=r.sku,
                 n=r.quantity,
             )
+            # 対象商品の在庫から引当数量を差し引く。
             sql(db, "UPDATE products SET stock=stock-:n WHERE sku=:sku", sku=r.sku, n=r.quantity)
+            # 引当完了イベントを送信用に登録する。注文 ID と SKU、数量を含める。
             enqueue(
                 db, event("inventory.reserved", r.order_id, {"sku": r.sku, "quantity": r.quantity})
             )
+            # 更新後の商品を取得して返す。with を抜けるとトランザクションが確定する。
             return product(db, r.sku)
 
     def Release(self, r: p.Key, c: grpc.ServicerContext) -> p.Empty:
@@ -179,6 +200,7 @@ service = Inventory()
 
 
 def settle(message):
+    # 請求完了時は SQS から billing.completed を受け、受付時に確保した在庫を消費済みにする。
     if message["event_type"] == "billing.completed":
         with engine().begin() as db:
             sql(

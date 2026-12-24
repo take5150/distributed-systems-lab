@@ -32,6 +32,10 @@ def overrun(on):
 
 
 def verify(stage):
+    if stage in ("worker-resumed", "inventory-resumed"):
+        # Worker の処理再開と BFF の gRPC 再接続は別々に進む。
+        wait(lambda: http.get("/api/health/ready").status_code == 200)
+
     if stage == "before-stop":
         http.post(
             "/api/products", json={"sku": sku, "name": "停止試験", "stock": 4}

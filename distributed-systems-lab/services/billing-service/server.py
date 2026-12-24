@@ -42,6 +42,8 @@ def put_once(key, media, body):
 def bill(message):
     if message["event_type"] != "order.created":
         return
+    # billing キューに届いた order.created が請求の起点。aggregate_id は対象の注文 ID、
+    # event_id は受信したイベントそのものの ID。請求レコードには両方を残す。
     id = message["aggregate_id"]
     with engine().begin() as db:
         # 同じ注文を処理する複数の配送を直列化。部分的な S3 成功は同じキーから再開。
@@ -53,6 +55,7 @@ def bill(message):
             eid=message["event_id"],
         ).first():
             return
+        # SQS の通知を受けていても、請求開始の判断は注文を所有する Order に同期 RPC で委ねる。
         order = invoke("order", "ClaimBilling", p.Key(id=id))
         if order.status != "billing":
             return
@@ -63,6 +66,7 @@ def bill(message):
                 keys[ext] = f"invoices/{id}.{ext}"
                 if enabled("s3_failure", db):
                     raise RuntimeError("障害注入: S3 保存失敗")
+                # 注文 ID から毎回同じキーを作る。片方だけ保存して停止した場合も、再試行時に既存のファイルを使える。
                 put_once(keys[ext], media, body)
         status = "failed" if failed else "completed"
         sql(
@@ -73,6 +77,8 @@ def bill(message):
             status=status,
             **keys,
         )
+        # 請求レコードと結果イベントを一緒にコミットする。Billing の Relay が結果を SNS に送ると、
+        # Order と Inventory がそれぞれのキューで結果を受け取る。S3 の作成通知は File に別経路で届く。
         enqueue(db, event("billing." + status, id, {"saga": order.saga, **keys}))
 
 

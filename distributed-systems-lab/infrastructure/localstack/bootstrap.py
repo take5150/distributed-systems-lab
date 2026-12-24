@@ -67,6 +67,7 @@ def configure(prefix: str = "") -> None:
                 }
             )
         sqs.set_queue_attributes(QueueUrl=url, Attributes=attributes)
+        # ファイル履歴は S3 の作成通知を直接 SQS に送る。注文や請求のイベントは下の SNS 購読を通る。
         if name == "file-events":
             s3.put_bucket_notification_configuration(
                 Bucket=bucket,
@@ -88,6 +89,8 @@ def configure(prefix: str = "") -> None:
                 "order.compensated",
                 "order.rejected",
             ]
+            # SNS は event_type の購読フィルターで配送先を選ぶ。order.created は請求・通知・投影へ個別に届き、
+            # billing.completed は注文の完了・在庫の確定・通知をそれぞれ起動する。各キューの Worker は独立して進む。
             types = {
                 "billing": ["order.created"],
                 "inventory-saga": ["billing.failed", "billing.completed"],

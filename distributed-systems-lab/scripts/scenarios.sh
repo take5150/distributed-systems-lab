@@ -10,7 +10,7 @@ dc exec -T api-gateway python scripts/seed.py
 dc exec -T api-gateway python -m pytest -q tests
 dc exec -T -e LAB_ISOLATED=1 api-gateway python -m pytest -q tests/scenarios.py
 if [ "${WITH_BROWSER:-0}" = 1 ]; then
-  LAB_URL="http://$(dc port frontend 5173)" npm --prefix frontend run test:e2e
+  LAB_ISOLATED=1 LAB_URL="http://$(dc port frontend 5173)" npm --prefix frontend run test:e2e -- --workers=1
 fi
 for service in inventory order billing file notification; do
   dc exec -T "$service-service" python tests/db_isolation.py

@@ -22,6 +22,8 @@ def sources() -> dict:
     return lesson_sources()
 
 
+# 演習画面の定期取得先。Order.Inspect の原本・読取モデル・送受信記録に、同じ注文の通知履歴を添える。
+# Order 側は単一の DB スナップショットから取得し、通知履歴は別サービスへの RPC で取得する。
 @router.get("/orders/{order_id}")
 def inspect_order(order_id: str) -> dict:
     key = p.Key(id=order_id)
@@ -34,6 +36,8 @@ def inspect_order(order_id: str) -> dict:
     return result
 
 
+# 手動反映では注文 ID と受信済みイベント ID を Order.ApplyEvent に渡す。
+# イベント本体は Order が自分の DB から読み、反映後の読取モデルを返す。
 @router.post("/orders/{order_id}/projection/{event_id}")
 def apply_event(order_id: str, event_id: str) -> dict:
     step = p.ProjectionStep(order_id=order_id, event_id=event_id)

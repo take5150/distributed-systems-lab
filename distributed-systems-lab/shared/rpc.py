@@ -34,6 +34,8 @@ def channel(name: str):
 
 
 def invoke(name, method, request, *, timeout=4, control=False):
+    # Stub は proto から生成されたクライアント。サービス名から接続先と Stub を選び、
+    # method で指定した RPC を実行する。呼び出し元の期限がある場合は残り時間を引き継ぐ。
     stub = (rpc.ControlStub if control else SERVICES[name])(channel(name))
     limit = tel.deadline.get()
     if limit:
@@ -47,6 +49,7 @@ def invoke(name, method, request, *, timeout=4, control=False):
         )
 
 
+# gRPC 応答は Protobuf オブジェクトなので、FastAPI や GraphQL が扱える辞書へ変換する。
 def record(message):
     return MessageToDict(
         message, preserving_proto_field_name=True, always_print_fields_with_no_presence=True
@@ -143,6 +146,8 @@ def enabled(name: str, db=None) -> bool:
 
 
 def serve(register, service, flags=(), start_workers=lambda: None):
+    # Django の URL 登録に相当する部分。proto から生成された register が各 RPC を
+    # service のメソッドに結び付ける。例えば Inventory.Reserve は Inventory クラスの Reserve に届く。
     server = grpc.server(
         futures.ThreadPoolExecutor(max_workers=24), interceptors=[ObserveRPC()], options=OPTIONS
     )

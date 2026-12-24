@@ -17,17 +17,21 @@ from shared import telemetry as tel
 from shared.rpc import invoke, SERVICES
 
 
-from infra.client import BUCKET, client
+from infra.client import BUCKET, TOPIC, client
 from .catalog import router
 from .stats import http_stats
 from .business import router as business
 from .graph import graphql
 from .experiments import router as experiments
+from .comparisons import router as comparisons
 
 app = FastAPI(title="Distributed Systems Lab", version="1.0.0", docs_url=None, redoc_url=None)
+# Django の urls.py で include() するのに近い。ここで各モジュールの HTTP ルートを FastAPI に登録する。
+# GraphQL は /graphql に登録し、リクエスト内の Query や Mutation に応じて処理を選ぶ。
 app.include_router(router)
 app.include_router(business)
 app.include_router(experiments)
+app.include_router(comparisons)
 app.include_router(graphql, prefix="/graphql")
 
 
@@ -170,3 +174,21 @@ def resources():
         ),
         "queues": sorted(queues, key=lambda item: item["name"]),
     }
+
+
+@app.get("/api/resources/subscriptions", tags=["ローカル AWS"])
+def subscriptions():
+    sns = client("sns")
+    arn = f"arn:aws:sns:us-east-1:000000000000:{TOPIC}"
+    items = []
+    for page in sns.get_paginator("list_subscriptions_by_topic").paginate(TopicArn=arn):
+        for subscription in page["Subscriptions"]:
+            subscription_arn = subscription["SubscriptionArn"]
+            if subscription_arn in ("PendingConfirmation", "Deleted"):
+                continue
+            attrs = sns.get_subscription_attributes(SubscriptionArn=subscription_arn)["Attributes"]
+            items.append({
+                "endpoint": subscription["Endpoint"],
+                "filter": json.loads(attrs.get("FilterPolicy", "{}")),
+            })
+    return items

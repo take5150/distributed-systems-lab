@@ -1,5 +1,22 @@
 # ローカル AWS リソース
 
+## イベント別のメッセージ配送図
+
+[![発行元・処理・イベントごとの SNS、SQS と消費者の対応図](message-routes.svg)](message-routes.svg)
+
+各行を左から右に読む。● の列の上部に SQS キュー名、その下に消費するサービスと処理を示す。行の並びは発生順を表さない。SNS は `event_type` が購読条件に合うすべてのキューに独立して配送する。
+
+- **注文受付**　Order が `order.created` を発行すると、`billing` で Billing が請求を開始し、`order-view` で Order が一覧を更新し、`notification` で Notification が履歴を保存する。手動投影の演習では Order は受信記録を保存し、一覧の更新は操作を待つ。
+- **請求成功**　Billing の `billing.completed` を受け、Order は `order-results` で注文を完了し、Inventory は `inventory-saga` で引当を消費済みにする。Order が続けて発行する `order.completed` が一覧更新のきっかけになる。
+- **請求失敗**　`billing.failed` の配送先は成功時と同じ。既定の orchestration では Order が gRPC で Inventory に解除を依頼する。choreography では Inventory が自ら解除し、Order は `inventory.released` を `order-results` で受けて補償を完了する。
+- **商品登録・更新・削除**　`inventory.changed` と `inventory.deleted` は SNS に発行されるが、現在の購読条件に一致するキューはない。
+
+下段は S3 の直接通知、FIFO 演習、受信失敗が続いた場合の退避と手動再送を示す。演習用 API では `lab.fifo` 以外のキューも指定して直接送受信できる。
+
+[リソース名](../../infrastructure/localstack/client.py) ・ [購読条件と S3 通知設定](../../infrastructure/localstack/bootstrap.py) ・ [発行と受信の共通処理](../../shared/events.py)
+
+## リソース一覧
+
 リージョンは us-east-1。infrastructure/localstack/bootstrap.py が同名のリソースを参照・作成し、設定を反映する。SQS のメッセージ本体を取得せずに、/api/resources が GetQueueAttributes の近似件数を返す。
 
 | 名前 | 型 | 設定と用途 |
